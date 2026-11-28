@@ -39,7 +39,7 @@ class OfflineScreen(
         override fun run() {
             if (view == null) return
             if (countdown <= 0) { check(); return }
-            status?.text = "Neuer Versuch in $countdown s …"
+            status?.text = a.getString(R.string.offline_retry_in, countdown)
             countdown--
             handler.postDelayed(this, 1000)
         }
@@ -84,7 +84,7 @@ class OfflineScreen(
             setImageResource(R.mipmap.ic_launcher)
         }, FrameLayout.LayoutParams((64 * d).toInt(), (64 * d).toInt(), Gravity.CENTER))
         val label = TextView(a).apply {
-            text = "Verbindet mit Xenios …"
+            text = a.getString(R.string.offline_connecting_app)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(t.muted)
             typeface = SetupStyle.typeface(a, false)
@@ -114,7 +114,7 @@ class OfflineScreen(
     /** Im Hintergrund nachsehen, ob der Server wieder antwortet; dann zurück zur App */
     fun check() {
         handler.removeCallbacks(tick)
-        status?.text = "Verbindet …"
+        status?.text = a.getString(R.string.offline_connecting)
         thread(name = "xenios-offline") {
             val ok = try { reachable() } catch (_: Exception) { false }
             a.runOnUiThread {
@@ -153,16 +153,16 @@ class OfflineScreen(
             setColorFilter(t.danger)
             layoutParams = LinearLayout.LayoutParams(dp(56f), dp(56f)).apply { gravity = Gravity.CENTER_HORIZONTAL }
         })
-        col.addView(text("Keine Verbindung", 26f, t.onSurface, if (t.xenia) regular else bold).apply { setPadding(0, dp(16f), 0, 0) })
-        col.addView(text("Der Xenios-Server antwortet nicht.", 15f, t.onSurface).apply { setPadding(0, dp(8f), 0, 0) })
+        col.addView(text(a.getString(R.string.problem_no_connection), 26f, t.onSurface, if (t.xenia) regular else bold).apply { setPadding(0, dp(16f), 0, 0) })
+        col.addView(text(a.getString(R.string.offline_text), 15f, t.onSurface).apply { setPadding(0, dp(8f), 0, 0) })
         detail = text("", 13f, t.muted).apply { setPadding(0, dp(6f), 0, 0) }
         col.addView(detail)
-        col.addView(text("Ist das Handy im WLAN bzw. online, und läuft der Server (z. B. der Raspberry Pi)?", 13f, t.muted).apply { setPadding(0, dp(14f), 0, dp(6f)) })
+        col.addView(text(a.getString(R.string.offline_hint), 13f, t.muted).apply { setPadding(0, dp(14f), 0, dp(6f)) })
         status = text("", 13f, t.primary, bold).apply { setPadding(0, dp(4f), 0, dp(8f)) }
         col.addView(status)
-        col.addView(button("Erneut versuchen", true) { check() })
-        onDirect?.let { go -> col.addView(button("Direkt mit der Maschine verbinden", false) { hide(); go() }) }
-        col.addView(button("Verbindung ändern", false) { onSetup() })
+        col.addView(button(a.getString(R.string.main_error_retry), true) { check() })
+        onDirect?.let { go -> col.addView(button(a.getString(R.string.offline_direct), false) { hide(); go() }) }
+        col.addView(button(a.getString(R.string.main_error_change), false) { onSetup() })
         return ScrollView(a).apply {
             setBackgroundColor(t.surface)
             isFillViewport = true
