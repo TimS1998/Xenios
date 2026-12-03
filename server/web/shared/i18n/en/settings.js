@@ -146,6 +146,12 @@ export default {
     maxCurrent: 'Max. current',
     timezoneIndex: 'Time zone (index)',
     firmwareHint: 'Firmware updates only through the machine’s original interface.',
+    firmwareLatest: 'Latest from Mahlkönig: {latest}',
+    firmwareNewer: 'newer than installed',
+    firmwareCurrent: 'up to date',
+    firmwareChecked: 'Checked: {when}',
+    firmwareNotChecked: 'Not checked yet',
+    firmwarePage: 'Mahlkönig page',
   },
   // Maschine → Waage: Zielgewicht der Standardbezüge
   scale: {
@@ -202,7 +208,7 @@ export default {
     title: 'Language',
     auto: 'Same as device ({lang})',
     hint: 'Applies to this device, including notifications and server messages. The app reloads after switching.',
-    android: 'Widgets and the connection screen follow this choice on Android 13 and later, otherwise the phone’s language.',
+    android: 'In the app it also applies to widgets, the quick settings tile and the connection screen.',
   },
   // Unterseite „Darstellung“
   theme: {
@@ -473,6 +479,8 @@ export default {
     historyKeep: 'Record for',
     historyEvery: 'Record every',
     historyEveryHint: 'The server queries the machine at least this often, even when it is off and no app is open.',
+    firmwareCheck: 'Check for new machine firmware',
+    firmwareCheckSub: 'Looks at the Mahlkönig page twice a day and shows new firmware on the home page (Xenia with Brew-by-Sync).',
   },
   // System → Sicherung
   backup: {

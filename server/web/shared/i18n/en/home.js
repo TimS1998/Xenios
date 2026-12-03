@@ -191,11 +191,8 @@ export default {
   },
   // Kachel „Pflege“ (Backflush)
   care: {
-    due: 'Backflush due',
-    ok: 'Backflush OK',
-    since: '{shots} shots since the last one · every {days} days',
-    never: 'Never logged',
     dueBadge: 'due',
+    dueBadgeN: '{n} due',
   },
   // Diagramme und Anzeigen (gauge.js): Beschriftungen für Screenreader
   charts: {
@@ -367,5 +364,12 @@ export default {
     wakeSaved: 'Alarm settings saved',
     unsaved: 'Timer changes not saved',
     pickTime: 'Time',
+  },
+  firmware: {
+    title: 'New firmware for the Xenia',
+    body: 'Mahlkönig offers {latest}. Installed: Wi-Fi module {esp}, control board {board}.',
+    how: 'Install it through the machine’s original interface, as described on the page.',
+    open: 'Open Mahlkönig page',
+    hide: 'Hide',
   },
 };

@@ -16,7 +16,7 @@
     <string name="widget_targets">Xenios – Sollwerte</string>
     <string name="widget_targets_desc">Brühgruppe, Brühkessel und Dampfdruck einstellen</string>
     <string name="widget_care">Xenios – Pflege</string>
-    <string name="widget_care_desc">Wann der nächste Backflush fällig ist</string>
+    <string name="widget_care_desc">Welche Pflege als Nächstes fällig ist</string>
     <string name="widget_history">Xenios – Verlauf (10 min)</string>
     <string name="widget_history_desc">Temperaturen und Drücke der letzten 10 Minuten</string>
     <string name="widget_lastshot">Xenios – Letzter Bezug</string>
@@ -150,6 +150,9 @@
     <string name="widget_care_due">fällig</string>
     <string name="widget_care_tomorrow">morgen</string>
     <string name="widget_care_in_days">in %1$d Tagen</string>
+    <string name="widget_care_shots_short">%1$d×</string>
+    <string name="widget_care_shots_left">noch %1$d Bezüge</string>
+    <string name="widget_care_one_shot">noch 1 Bezug</string>
 
     <!-- Widgets „Letzter Bezug“ und „Bezüge“ -->
     <string name="widget_shot_last_at">Letzter · %1$s</string>

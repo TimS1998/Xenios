@@ -9,6 +9,7 @@ class XeniaApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AppLanguage.applyToProcess(this)
         locales = resources.configuration.locales.toLanguageTags()
         Widgets.watchScreen(this)
     }
@@ -16,7 +17,9 @@ class XeniaApplication : Application() {
     /** Andere Sprache (des Handys oder der App): Widgets mit den neuen Texten neu zeichnen */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        val now = newConfig.locales.toLanguageTags()
+        // vor Android 13 hat das System die eigene Sprache der App gerade überschrieben
+        AppLanguage.applyToProcess(this)
+        val now = resources.configuration.locales.toLanguageTags()
         if (now != locales) {
             locales = now
             Widgets.redrawAll(this)

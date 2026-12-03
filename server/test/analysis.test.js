@@ -145,6 +145,85 @@ test('Backflush-Erinnerung und IDs für alte Einträge', () => {
   assert.throws(() => m.setMaintenance({}), /Nichts/);
 });
 
+test('Pflege: Aufgaben an/aus, Intervall in Tagen oder Bezügen, eigene Aufgaben', () => {
+  const day = 24 * 60;
+  const shots = [1, 2, 3, 4, 5, 6].map((i) => ({ endedAt: iso(i * 60), timeMs: 25000 }));
+  // bisherige Backflush-Daten werden übernommen; die neuen Aufgaben zählen ab jetzt
+  const m = machine(shots, { maintenance: { backflushAt: iso(3 * day), intervalDays: 5, cycles: 8 } });
+  let tasks = m.maintenance().tasks;
+  assert.deepEqual(tasks.map((x) => x.id), ['backflush', 'descale', 'gasket', 'screen']);
+  assert.deepEqual(tasks.map((x) => x.name), ['Backflush', 'Entkalken', 'Dichtung tauschen', 'Duschsieb reinigen']);
+  assert.equal(tasks[0].every, 5);
+  assert.equal(tasks[0].daysSince, 3);
+  assert.equal(tasks[0].left, 2);
+  assert.equal(tasks[0].due, false);
+  assert.ok(tasks.slice(1).every((x) => !x.due && x.daysSince === 0 && x.shotsSince === 0));
+  // ab Werk: Backflush und Duschsieb an, Entkalken und Dichtung (365 Tage) schaltet man selbst ein
+  assert.deepEqual(tasks.map((x) => [x.id, x.on, x.every]), [['backflush', true, 5], ['descale', false, 365], ['gasket', false, 365], ['screen', true, 30]]);
+  // Einschalten zählt ab jetzt, auch wenn die Aufgabe schon lange angelegt ist
+  m.history.data.maintenance.tasks.find((x) => x.id === 'descale').lastAt = iso(400 * day);
+  // Duschsieb nach Bezügen, Entkalken an (alle 90 Tage), eigene Aufgabe dazu
+  const next = tasks.map(({ id, on, every, unit }) => ({ id, on, every, unit }));
+  next[3] = { id: 'screen', on: true, every: 5, unit: 'shots' };
+  next[1] = { id: 'descale', on: true, every: 90, unit: 'days' };
+  next.push({ id: 'neu', name: 'Mühle reinigen', every: 14, unit: 'days' });
+  tasks = m.setMaintenance({ tasks: next }).tasks;
+  const descale = tasks.find((x) => x.id === 'descale');
+  assert.equal(descale.on, true);
+  assert.equal(descale.daysSince, 0, 'zählt ab dem Einschalten');
+  assert.equal(descale.due, false);
+  const own = tasks.find((x) => x.custom);
+  assert.equal(own.name, 'Mühle reinigen');
+  assert.match(own.id, /^c[0-9a-z]+$/);
+  assert.equal(own.due, false);
+  assert.equal(tasks.find((x) => x.id === 'gasket').on, false);
+  assert.equal(m.maintenance().backflush.cycles, 8, 'Runden bleiben');
+  // Bezüge seit dem Duschsieb zählen; ab 5 fällig
+  m.history.data.maintenance.tasks.find((x) => x.id === 'screen').lastAt = iso(4.5 * 60);
+  let screen = m.maintenance().tasks.find((x) => x.id === 'screen');
+  assert.equal(screen.shotsSince, 4);
+  assert.equal(screen.left, 1);
+  assert.equal(screen.due, false);
+  m.history.data.maintenance.tasks.find((x) => x.id === 'screen').lastAt = iso(10 * 60);
+  screen = m.maintenance().tasks.find((x) => x.id === 'screen');
+  assert.equal(screen.due, true);
+  assert.equal(screen.progress, 1);
+  screen = m.markCareDone('screen').tasks.find((x) => x.id === 'screen');
+  assert.equal(screen.due, false);
+  assert.equal(screen.shotsSince, 0);
+  // eigene Aufgabe umbenennen behält den Zeitpunkt; weglassen löscht sie; eingebaute bleiben immer
+  const ownAt = own.lastAt;
+  tasks = m.setMaintenance({ tasks: [{ id: own.id, name: 'Mühle putzen', every: 7, unit: 'days' }] }).tasks;
+  assert.equal(tasks.find((x) => x.id === own.id).lastAt, ownAt);
+  assert.equal(tasks.find((x) => x.id === own.id).name, 'Mühle putzen');
+  assert.deepEqual(tasks.map((x) => x.id).slice(1), ['backflush', 'descale', 'gasket', 'screen']);
+  tasks = m.setMaintenance({ tasks: tasks.filter((x) => !x.custom) }).tasks;
+  assert.equal(tasks.length, 4);
+  // Prüfung der Eingaben
+  assert.throws(() => m.setMaintenance({ tasks: [{ id: 'backflush', every: 0, unit: 'days' }] }), /1 bis 730 Tage/);
+  assert.throws(() => m.setMaintenance({ tasks: [{ id: 'backflush', every: 3000, unit: 'shots' }] }), /5 bis 2000 Bezüge/);
+  assert.throws(() => m.setMaintenance({ tasks: [{ id: 'x', every: 3, unit: 'days' }] }), /Name/);
+  assert.throws(() => m.setMaintenance({ tasks: [{ id: 'backflush', every: 3, unit: 'weeks' }] }), /Tagen oder Bezügen/);
+  assert.throws(() => m.setMaintenance({ tasks: 'x' }), /Aufgabenliste/);
+  assert.throws(() => m.markCareDone('gibtsnicht'), /Unbekannte/);
+  // Fällig: einmal melden, nach dem Abhaken erst wieder bei der nächsten Fälligkeit
+  const events = [];
+  m.on('event', (ev) => events.push(ev));
+  m.history.data.maintenance.tasks.find((x) => x.id === 'descale').lastAt = iso(91 * day);
+  assert.equal(m.notifyCareDue(), true);
+  assert.deepEqual(events.map((e) => [e.topic, e.title, e.tag]), [['care', 'Pflege fällig: Entkalken', 'care-descale']]);
+  assert.match(events[0].body, /90 Tagen/);
+  assert.equal(m.notifyCareDue(), false, 'nicht doppelt');
+  m.markCareDone('descale');
+  m.history.data.maintenance.tasks.find((x) => x.id === 'descale').lastAt = iso(92 * day);
+  assert.equal(m.notifyCareDue(), true, 'nächste Fälligkeit');
+  // ausgeschaltete Aufgaben melden sich nicht
+  m.history.data.maintenance.tasks.find((x) => x.id === 'gasket').lastAt = iso(400 * day);
+  assert.equal(m.notifyCareDue(), false);
+  // Backflush-Intervall wie bisher setzen wirkt auf die Aufgabe
+  assert.equal(m.setMaintenance({ intervalDays: 9 }).tasks.find((x) => x.id === 'backflush').every, 9);
+});
+
 test('Einstell-Assistent: Geschmack × Stärke, Verlauf derselben Bohne', () => {
   const at = (min) => new Date(Date.UTC(2026, 9, 24, 8, 0) + min * 60e3).toISOString();
   const shot = (min, notes, timeMs = 28000) => ({ id: `s${min}`, endedAt: at(min), timeMs, weight: 36, dose: { g: 18 }, notes: { bean: 'Kenia', ...notes } });

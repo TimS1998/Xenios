@@ -191,11 +191,8 @@ export default {
   },
   // Kachel „Pflege“ (Backflush)
   care: {
-    due: 'Backflush fällig',
-    ok: 'Backflush ok',
-    since: '{shots} Bezüge seit dem letzten · alle {days} Tage',
-    never: 'Noch nie eingetragen',
     dueBadge: 'fällig',
+    dueBadgeN: '{n} fällig',
   },
   // Diagramme und Anzeigen (gauge.js): Beschriftungen für Screenreader
   charts: {
@@ -367,5 +364,12 @@ export default {
     wakeSaved: 'Wecker-Einstellungen gespeichert',
     unsaved: 'Timer-Änderungen nicht gespeichert',
     pickTime: 'Uhrzeit',
+  },
+  firmware: {
+    title: 'Neue Firmware für die Xenia',
+    body: 'Mahlkönig bietet {latest} an. Installiert: WLAN-Modul {esp}, Steuerplatine {board}.',
+    how: 'Aufspielen über die Original-Oberfläche der Maschine, wie auf der Seite beschrieben.',
+    open: 'Zur Mahlkönig-Seite',
+    hide: 'Ausblenden',
   },
 };

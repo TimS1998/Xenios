@@ -645,15 +645,31 @@ object Widgets {
         val r = rows["body"] ?: return
         val care = d.raw?.optJSONObject("care")
         if (care == null) { p.textMid(missing(p, d, R.string.widget_missing_care), r, 11.5f, p.t.muted, 0, Paint.Align.CENTER); return }
-        val interval = max(1, care.optInt("intervalDays", 7))
+        // Dringendste eingeschaltete Aufgabe; ältere Server melden nur den Backflush
+        val item = care.optJSONArray("items")?.optJSONObject(0)
+        val shots = item?.optString("unit") == "shots"
+        val interval = max(1, item?.optInt("every") ?: care.optInt("intervalDays", 7))
         val since = if (care.isNull("daysSince")) null else care.optInt("daysSince")
-        val left = since?.let { interval - it }
+        val left = if (item != null) item.optInt("left") else since?.let { interval - it }
+        val due = item?.optBoolean("due") ?: care.optBoolean("due")
+        val name = item?.optString("name")?.takeIf { it.isNotBlank() } ?: p.str(R.string.widget_care_backflush)
         val rad = min(26f, r.height() / 2)
-        p.ring(r.left + rad, r.centerY(), rad, if (left == null) 1f else (left.toFloat() / interval).coerceIn(0f, 1f), if (left == null || left <= 0) "!" else p.str(R.string.widget_care_days_short, left))
+        val ringText = when {
+            left == null || left <= 0 -> "!"
+            shots -> p.str(R.string.widget_care_shots_short, left)
+            else -> p.str(R.string.widget_care_days_short, left)
+        }
+        p.ring(r.left + rad, r.centerY(), rad, if (left == null) 1f else (left.toFloat() / interval).coerceIn(0f, 1f), ringText)
         val tx = RectF(r.left + rad * 2 + 10, r.top, r.right, r.bottom)
-        p.textMid(p.str(R.string.widget_care_backflush), RectF(tx.left, tx.top, tx.right, tx.centerY() + 2), 13f, p.t.onSurface, 1)
-        val sub = when { since == null -> p.str(R.string.widget_care_due); left != null && left <= 0 -> p.str(R.string.widget_care_due); left == 1 -> p.str(R.string.widget_care_tomorrow); else -> p.str(R.string.widget_care_in_days, left ?: 0) }
-        p.textMid(sub, RectF(tx.left, tx.centerY() + 2, tx.right, tx.bottom - 4), 11.5f, if (care.optBoolean("due")) p.t.warning else p.t.muted)
+        p.textMid(name, RectF(tx.left, tx.top, tx.right, tx.centerY() + 2), 13f, p.t.onSurface, 1)
+        val sub = when {
+            left == null || left <= 0 -> p.str(R.string.widget_care_due)
+            shots && left == 1 -> p.str(R.string.widget_care_one_shot)
+            shots -> p.str(R.string.widget_care_shots_left, left)
+            left == 1 -> p.str(R.string.widget_care_tomorrow)
+            else -> p.str(R.string.widget_care_in_days, left)
+        }
+        p.textMid(sub, RectF(tx.left, tx.centerY() + 2, tx.right, tx.bottom - 4), 11.5f, if (due) p.t.warning else p.t.muted)
     }
 
     private fun drawHistory(p: WidgetPainter, r: Map<String, RectF>, d: Data) {

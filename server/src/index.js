@@ -11,6 +11,7 @@ import { ROOT, loadConfig, updateConfigFile, migrateSecrets, applyTimezone, secr
 import { logger, setLogLevel } from './log.js';
 import { Sessions, LoginLimiter, tokenFromRequest } from './auth.js';
 import { authRoutes, makeSetupCode } from './admin.js';
+import { FirmwareCheck } from './firmware.js';
 import { communityRoutes } from './community.js';
 import { PushService, pushTopics, pushTestMessage, normalizePrefs, generateVapidKeys } from './push.js';
 import { Machine, httpError } from './machine.js';
@@ -128,8 +129,17 @@ export function createApp(cfg, hooks = {}) {
   // und nach einem Bezug die Mühle bald neu einlesen, damit der Mahlvorgang davor schon bekannt ist
   grinder.on('state', () => machine.linkGrinds(grinder.state.grinds));
   machine.on('event', (ev) => { if (ev.topic === 'shot' && cfg.grinder.enabled && started) grinder.kick(5000); });
+  // Fällige Pflege melden: stündlich und nach jedem Bezug, aber nicht nachts (8 bis 21 Uhr Ortszeit)
+  const checkCare = () => {
+    const hour = new Date().getHours();
+    if (hour >= 8 && hour < 21) try { machine.notifyCareDue(); } catch (e) { log.warn(`Pflege: ${e.message}`); }
+  };
+  let careTimer = null;
+  machine.on('event', (ev) => { if (ev.topic === 'shot' && started) setTimeout(checkCare, 2000).unref?.(); });
   const scheduler = new Scheduler(cfg, machine, { onEvent });
   const wake = new Wake(cfg, machine, { onEvent, sessionExists: (id) => sessions.existsShort(id) });
+  // Neue Firmware auf der Mahlkönig-Seite (Hinweis auf der Startseite)
+  const firmware = new FirmwareCheck(cfg, machine, { fetchImpl: hooks.fetchImpl, version: VERSION });
   const updateViewers = () => {
     machine.setViewers(streams.size);
     grinder.setViewers(streams.size);
@@ -144,6 +154,10 @@ export function createApp(cfg, hooks = {}) {
     grinder.start();
     scheduler.start();
     wake.start();
+    firmware.start();
+    careTimer = setInterval(checkCare, 3600e3);
+    careTimer.unref?.();
+    setTimeout(checkCare, 30e3).unref?.();
   }
   function stop() {
     sessions.store.flush();
@@ -154,11 +168,13 @@ export function createApp(cfg, hooks = {}) {
     scheduler.stop();
     wake.stop();
     wake.store.flush();
+    firmware.stop();
+    clearInterval(careTimer);
     gbs.store.flush();
     for (const s of streams) s.end();
   }
 
-  const stores = [sessions.store, machine.history, scheduler.store, wake.store, gbs.store, push.store, grinder.pinStore].filter(Boolean);
+  const stores = [sessions.store, machine.history, scheduler.store, wake.store, gbs.store, push.store, grinder.pinStore, firmware.store].filter(Boolean);
 
   function takeBackup() {
     for (const s of stores) s.flush();
@@ -274,6 +290,11 @@ export function createApp(cfg, hooks = {}) {
     return { plan: wake.report(session.id.slice(0, 12), session.device || session.ua || t('server.wake.defaultDevice'), next) };
   });
   route('DELETE', '/api/wake/devices/:id', async ({ params }) => wake.removeDevice(params.id));
+
+  // Firmware der Maschine: neueste auf der Mahlkönig-Seite, Hinweis ausblenden (je Version), jetzt prüfen
+  route('GET', '/api/firmware', async () => firmware.refreshIfStale());
+  route('POST', '/api/firmware/check', async () => firmware.check());
+  route('POST', '/api/firmware/dismiss', async ({ body }) => firmware.dismiss(body.version));
 
   // Push
   route('GET', '/api/push/key', async () => ({ enabled: push.enabled, publicKey: cfg.push.publicKey, topics: pushTopics() }));

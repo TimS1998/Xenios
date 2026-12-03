@@ -57,7 +57,7 @@ export function encryptPayload(plaintext, keys, { salt = crypto.randomBytes(16),
   return Buffer.concat([header, asPublic, body]);
 }
 
-export const PUSH_TOPIC_KEYS = ['heated', 'shot', 'steam', 'tank', 'power', 'fault', 'offline', 'grinder'];
+export const PUSH_TOPIC_KEYS = ['heated', 'shot', 'steam', 'tank', 'power', 'fault', 'offline', 'grinder', 'care'];
 // Themen mit Namen für die App (Text erst beim Gebrauch, optional in einer anderen Sprache)
 export function pushTopics(lang) {
   const names = {
@@ -69,6 +69,7 @@ export function pushTopics(lang) {
     fault: t('server.push.topics.fault', null, lang),
     offline: t('server.push.topics.offline', null, lang),
     grinder: t('server.push.topics.grinder', null, lang),
+    care: t('server.push.topics.care', null, lang),
   };
   return Object.fromEntries(PUSH_TOPIC_KEYS.map((k) => [k, names[k]]));
 }

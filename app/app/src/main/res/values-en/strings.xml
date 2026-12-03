@@ -16,7 +16,7 @@
     <string name="widget_targets">Xenios – Targets</string>
     <string name="widget_targets_desc">Set group head, brew boiler and steam pressure</string>
     <string name="widget_care">Xenios – Maintenance</string>
-    <string name="widget_care_desc">When the next backflush is due</string>
+    <string name="widget_care_desc">Which maintenance is due next</string>
     <string name="widget_history">Xenios – History (10 min)</string>
     <string name="widget_history_desc">Temperatures and pressures from the last 10 minutes</string>
     <string name="widget_lastshot">Xenios – Last shot</string>
@@ -150,6 +150,9 @@
     <string name="widget_care_due">due</string>
     <string name="widget_care_tomorrow">tomorrow</string>
     <string name="widget_care_in_days">in %1$d days</string>
+    <string name="widget_care_shots_short">%1$d×</string>
+    <string name="widget_care_shots_left">%1$d shots left</string>
+    <string name="widget_care_one_shot">1 shot left</string>
 
     <!-- Widgets „Letzter Bezug“ und „Bezüge“ -->
     <string name="widget_shot_last_at">Last · %1$s</string>

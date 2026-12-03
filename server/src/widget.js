@@ -59,7 +59,14 @@ export function widgetExtras({ m, shots = [], maintenance = null, history = null
   }).filter((x) => x.s);
   if (maintenance?.backflush) {
     const b = maintenance.backflush;
+    // Backflush wie bisher (ältere Apps); items: eingeschaltete Aufgaben, die dringendste zuerst
     out.care = { due: Boolean(b.due), daysSince: b.daysSince, intervalDays: b.intervalDays, lastAt: b.lastAt };
+    if (maintenance.tasks) {
+      out.care.items = maintenance.tasks.filter((x) => x.on)
+        .sort((a, c) => Number(c.due) - Number(a.due) || c.progress - a.progress)
+        .slice(0, 4)
+        .map((x) => ({ name: x.name, unit: x.unit, every: x.every, left: x.left, due: x.due }));
+    }
   }
   if (history) {
     // höchstens etwa ein Wert je 5 s; der neueste bleibt immer dabei

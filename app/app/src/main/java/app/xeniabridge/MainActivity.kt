@@ -43,6 +43,9 @@ import java.util.concurrent.Executors
  * angemeldet über das Geräte-Token als Cookie.
  */
 class MainActivity : Activity() {
+    /** Vor Android 13 setzt die App ihre Sprache selbst (siehe AppLanguage) */
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
+
     private lateinit var web: WebView
     private lateinit var frame: BarFrame
     /** Von der Seite gemeldete Farben der Kopfzeile und der unteren Leiste (null: Standard). */
@@ -439,7 +442,11 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun setLanguage(tag: String) {
             if (tag.length > 10) return
-            runOnUiThread { AppLanguage.set(applicationContext, tag) }
+            runOnUiThread {
+                AppLanguage.set(applicationContext, tag)
+                // ab Android 13 baut das System die Activity selbst neu auf
+                if (Build.VERSION.SDK_INT < 33) recreate()
+            }
         }
 
         @JavascriptInterface

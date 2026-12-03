@@ -143,6 +143,61 @@ const RETRY_AFTER_FAIL_MS = 1500;
 // mit 35 % in ~12 s auf 8,5 bar, Spitze ~9,5 bar, beim Halten bis ~10 bar; bei 0 % bleibt er stehen, paddle/stop entlastet.
 export const BACKFLUSH = { cycles: 10, level: 35, bar: 8, holdMs: 5000, restMs: 5000, maxPumpMs: 30000 };
 
+// Eingebaute Pflege-Aufgaben mit Standard-Intervall und ob sie ab Werk an sind (Entkalken und Dichtung schaltet man
+// selbst ein); an/aus und Intervall in Tagen oder Bezügen einstellbar
+export const CARE_TASKS = [
+  { id: 'backflush', every: 7, unit: 'days', on: true },
+  { id: 'descale', every: 365, unit: 'days', on: false },
+  { id: 'gasket', every: 365, unit: 'days', on: false },
+  { id: 'screen', every: 30, unit: 'days', on: true },
+];
+// Bezüge zählen aus dem gespeicherten Verlauf (höchstens 2000), daher nicht mehr
+export const CARE_LIMITS = { days: [1, 730], shots: [5, 2000] };
+const CARE_MAX_CUSTOM = 10;
+
+/** Neue Aufgabenliste prüfen: eingebaute bleiben (Reihenfolge wie geschickt), eigene mit Namen; erledigt-Zeitpunkte bleiben */
+export function checkCareTasks(list, current = []) {
+  if (!Array.isArray(list)) throw httpError(400, t('core.errors.careList'));
+  const builtin = new Set(CARE_TASKS.map((d) => d.id));
+  const seen = new Set();
+  const out = [];
+  for (const x of list) {
+    if (!x || typeof x !== 'object') throw httpError(400, t('core.errors.careList'));
+    const unit = x.unit === 'shots' ? 'shots' : x.unit === 'days' ? 'days' : null;
+    if (!unit) throw httpError(400, t('core.errors.careUnit'));
+    const [min, max] = CARE_LIMITS[unit];
+    const every = Number(x.every);
+    if (!(Number.isInteger(every) && every >= min && every <= max)) throw httpError(400, t(`core.errors.careEvery.${unit}`, { min, max }));
+    const id = typeof x.id === 'string' ? x.id : '';
+    const old = current.find((c) => c.id === id);
+    const task = { id, on: x.on !== false, every, unit, lastAt: old?.lastAt ?? null };
+    if (old?.notifiedFor !== undefined) task.notifiedFor = old.notifiedFor;
+    // gerade eingeschaltet: zählt ab jetzt (nicht ab dem Anlegen oder dem letzten Mal vor dem Ausschalten)
+    if (old && old.on === false && task.on) {
+      task.lastAt = new Date().toISOString();
+      delete task.notifiedFor;
+    }
+    if (!builtin.has(id)) {
+      const name = String(x.name ?? '').trim();
+      if (!name || name.length > 40) throw httpError(400, t('core.errors.careName'));
+      task.name = name;
+      // neue eigene Aufgabe (Kennung unbekannt): eigene Kennung, zählt ab jetzt
+      if (!old) {
+        task.id = `c${Date.now().toString(36)}${out.length}`;
+        task.lastAt = new Date().toISOString();
+      }
+    }
+    if (seen.has(task.id)) throw httpError(400, t('core.errors.careList'));
+    seen.add(task.id);
+    out.push(task);
+  }
+  for (const d of CARE_TASKS) {
+    if (!seen.has(d.id)) out.push(current.find((c) => c.id === d.id) || { id: d.id, on: d.on, every: d.every, unit: d.unit, lastAt: new Date().toISOString() });
+  }
+  if (out.filter((x) => !builtin.has(x.id)).length > CARE_MAX_CUSTOM) throw httpError(400, t('core.errors.careTooMany', { n: CARE_MAX_CUSTOM }));
+  return out;
+}
+
 // Geschmack in der Bewertung eines Bezugs
 export const TASTE = {
   get sour() { return t('core.taste.sour'); }, get balanced() { return t('core.taste.balanced'); }, get bitter() { return t('core.taste.bitter'); },
@@ -1162,39 +1217,128 @@ export class Machine extends Emitter {
     return linked;
   }
 
-  // --- Pflege: Backflush-Erinnerung ------------------------------------------------
-  maintenance() {
-    const m = this.history.data.maintenance || {};
-    const intervalDays = m.intervalDays ?? 7;
-    const cycles = m.cycles ?? BACKFLUSH.cycles; // Runden je Backflush (einstellbar, Standard 10)
-    const last = m.backflushAt ? Date.parse(m.backflushAt) : null;
-    const since = (t) => this.history.data.shots.filter((s) => !last || Date.parse(s.endedAt) > t).length;
-    const daysSince = last ? Math.floor((Date.now() - last) / 86400e3) : null;
+  // --- Pflege: Erinnerungen (Backflush, Entkalken, Dichtung, Duschsieb, eigene) ---------------------
+  // Gespeichert in history.data.maintenance.tasks: [{ id, on, every, unit: 'days'|'shots', lastAt, name? (eigene) }].
+  // backflushAt/intervalDays/cycles bleiben daneben stehen (ältere Versionen, Backflush-Runden).
+  _careTasks() {
+    const m = (this.history.data.maintenance ||= {});
+    let changed = false;
+    if (!Array.isArray(m.tasks)) {
+      m.tasks = [];
+      changed = true;
+    }
+    // fehlende eingebaute Aufgaben ergänzen; neue zählen ab jetzt (sonst wären sie sofort fällig)
+    for (const d of CARE_TASKS) {
+      if (m.tasks.some((x) => x.id === d.id)) continue;
+      m.tasks.splice(CARE_TASKS.indexOf(d), 0, d.id === 'backflush'
+        ? { id: d.id, on: true, every: m.intervalDays ?? d.every, unit: 'days', lastAt: m.backflushAt ?? null }
+        : { id: d.id, on: d.on, every: d.every, unit: d.unit, lastAt: new Date().toISOString() });
+      changed = true;
+    }
+    if (changed) this.history.save();
+    return m.tasks;
+  }
+
+  _careStatus(task, shots, now) {
+    const last = task.lastAt ? Date.parse(task.lastAt) : null;
+    const daysSince = last ? Math.floor((now - last) / 86400e3) : null;
+    const shotsSince = last ? shots.filter((x) => Date.parse(x.endedAt) > last).length : null;
+    const used = task.unit === 'shots' ? shotsSince : daysSince;
+    const builtin = CARE_TASKS.some((d) => d.id === task.id);
     return {
-      backflush: { lastAt: m.backflushAt ?? null, daysSince, shotsSince: last ? since(last) : null, intervalDays, cycles, due: daysSince === null || daysSince >= intervalDays },
+      id: task.id,
+      name: builtin ? t(`core.care.names.${task.id}`) : task.name,
+      custom: !builtin,
+      on: task.on !== false,
+      every: task.every,
+      unit: task.unit,
+      lastAt: task.lastAt ?? null,
+      daysSince,
+      shotsSince,
+      left: used === null ? 0 : task.every - used, // in Tagen bzw. Bezügen; ≤ 0 = fällig
+      progress: used === null ? 1 : Math.min(1, used / task.every),
+      due: used === null || used >= task.every,
     };
   }
 
-  markBackflush() {
-    this.history.data.maintenance = { ...(this.history.data.maintenance || {}), backflushAt: new Date().toISOString() };
+  maintenance(now = Date.now()) {
+    const tasks = this._careTasks();
+    const m = this.history.data.maintenance;
+    const shots = this.listedShots();
+    const all = tasks.map((x) => this._careStatus(x, shots, now));
+    const b = all.find((x) => x.id === 'backflush');
+    return {
+      // wie bisher (Widget älterer Apps, Backflush-Runden)
+      backflush: { lastAt: b.lastAt, daysSince: b.daysSince, shotsSince: b.shotsSince, intervalDays: b.unit === 'days' ? b.every : (m.intervalDays ?? 7), cycles: m.cycles ?? BACKFLUSH.cycles, due: b.on && b.due },
+      tasks: all,
+    };
+  }
+
+  /**
+   * Fällige Pflege melden (Push), je Aufgabe einmal je Fälligkeit: notifiedFor merkt sich, zu welchem „zuletzt erledigt“
+   * schon gemeldet wurde. Der Server ruft das stündlich tagsüber und nach jedem Bezug auf.
+   */
+  notifyCareDue(now = Date.now()) {
+    const tasks = this._careTasks();
+    const shots = this.listedShots();
+    let changed = false;
+    for (const task of tasks) {
+      const st = this._careStatus(task, shots, now);
+      const mark = task.lastAt ?? 'never';
+      if (!st.on || !st.due || task.notifiedFor === mark) continue;
+      task.notifiedFor = mark;
+      changed = true;
+      const builtin = !st.custom;
+      this._event('care', () => ({
+        title: t('core.events.careDue.title', { name: builtin ? t(`core.care.names.${task.id}`) : task.name }),
+        body: st.lastAt === null ? t('core.events.careDue.bodyNever') : t(`core.events.careDue.${task.unit}`, { n: task.every }),
+        tag: `care-${task.id}`,
+      }));
+    }
+    if (changed) this.history.save();
+    return changed;
+  }
+
+  /** Aufgabe als erledigt eintragen (Backflush auch nach einem Lauf über die Pumpensteuerung) */
+  markCareDone(id) {
+    const task = this._careTasks().find((x) => x.id === id);
+    if (!task) throw httpError(404, t('core.errors.careUnknown'));
+    task.lastAt = new Date().toISOString();
+    if (id === 'backflush') this.history.data.maintenance.backflushAt = task.lastAt;
     this.history.save();
     return this.maintenance();
   }
 
-  setMaintenance({ intervalDays, cycles }) {
-    const next = {};
+  markBackflush() {
+    return this.markCareDone('backflush');
+  }
+
+  // intervalDays (Backflush, wie bisher), cycles (Backflush-Runden) und tasks: die ganze Liste mit an/aus, Intervall,
+  // Einheit und Namen eigener Aufgaben. Fehlende eigene Aufgaben werden gelöscht; eingebaute bleiben immer (nur aus).
+  setMaintenance({ intervalDays, cycles, tasks } = {}) {
+    const m = (this.history.data.maintenance ||= {});
+    const current = this._careTasks();
+    let changed = false;
     if (intervalDays !== undefined) {
       const d = Number(intervalDays);
       if (!(Number.isInteger(d) && d >= 1 && d <= 60)) throw httpError(400, t('core.errors.interval'));
-      next.intervalDays = d;
+      m.intervalDays = d;
+      Object.assign(current.find((x) => x.id === 'backflush'), { every: d, unit: 'days' });
+      changed = true;
     }
     if (cycles !== undefined) {
       const c = Number(cycles);
       if (!(Number.isInteger(c) && c >= 1 && c <= 20)) throw httpError(400, t('core.errors.backflushCycles'));
-      next.cycles = c;
+      m.cycles = c;
+      changed = true;
     }
-    if (!Object.keys(next).length) throw httpError(400, t('core.errors.nothingToChange'));
-    this.history.data.maintenance = { ...(this.history.data.maintenance || {}), ...next };
+    if (tasks !== undefined) {
+      m.tasks = checkCareTasks(tasks, current);
+      const b = m.tasks.find((x) => x.id === 'backflush');
+      if (b.unit === 'days') m.intervalDays = Math.min(60, b.every);
+      changed = true;
+    }
+    if (!changed) throw httpError(400, t('core.errors.nothingToChange'));
     this.history.save();
     return this.maintenance();
   }

@@ -64,6 +64,8 @@ export const DEFAULTS = {
   timezone: null,             // IANA-Zeitzone für Zeitplan und Wecker, z. B. "Europe/Berlin"; null = System bzw. TZ
   // Verlauf der Temperaturen und Drücke (Kachel „Verlauf“): so viele Minuten zeichnet der Server auf, auch ohne offene App
   history: { minutes: 60, everyS: 5 },
+  // Neue Firmware der Xenia (Brew-by-Sync) auf der Mahlkönig-Seite suchen (zweimal am Tag) und auf der Startseite melden
+  firmware: { check: true },
   dataDir: 'data',
   logLevel: 'info',
 };

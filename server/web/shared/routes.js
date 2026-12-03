@@ -27,6 +27,7 @@ export function deviceRoutes(route, { machine, grinder, cfg }) {
   route('GET', '/api/maintenance', async () => machine.maintenance());
   route('PUT', '/api/maintenance', async ({ body }) => machine.setMaintenance(body));
   route('POST', '/api/maintenance/backflush', async () => machine.markBackflush());
+  route('POST', '/api/maintenance/:id/done', async ({ params }) => machine.markCareDone(params.id));
   route('POST', '/api/maintenance/backflush/run', async () => machine.runBackflush());
   route('POST', '/api/maintenance/backflush/stop', async () => machine.stopBackflush());
   route('GET', '/api/shots.csv', async () => ({ download: { data: enc(machine.shotsCsv()), filename: t('app.api.shotsCsvFile', { date: new Date().toISOString().slice(0, 10) }), type: 'text/csv; charset=utf-8' } }));

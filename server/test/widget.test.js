@@ -27,6 +27,15 @@ test('Widget-Daten: Verlauf, letzter Bezug, Tage, Zeiten, Pflege, laufender Bezu
   assert.equal(w.days[5].count, 1, 'gestern ein Bezug');
   assert.deepEqual(w.times.map((t) => t.s), [25, 24]);
   assert.equal(w.care.daysSince, 3);
+  assert.equal(w.care.items, undefined, 'ohne Aufgabenliste wie bisher');
+  const tasks = [
+    { id: 'backflush', name: 'Backflush', on: true, every: 7, unit: 'days', left: 4, due: false, progress: 3 / 7 },
+    { id: 'screen', name: 'Duschsieb reinigen', on: true, every: 50, unit: 'shots', left: 0, due: true, progress: 1 },
+    { id: 'gasket', name: 'Dichtung tauschen', on: false, every: 365, unit: 'days', left: -3, due: true, progress: 1 },
+  ];
+  const w2 = widgetExtras({ m, shots, maintenance: { backflush: { due: false, daysSince: 3, intervalDays: 7, lastAt: null }, tasks }, now });
+  assert.deepEqual(w2.care.items.map((x) => x.name), ['Duschsieb reinigen', 'Backflush'], 'fällige zuerst, ausgeschaltete nicht');
+  assert.deepEqual(w2.care.items[0], { name: 'Duschsieb reinigen', unit: 'shots', every: 50, left: 0, due: true });
   assert.ok(w.history.length >= 119 && w.history.length <= 121, `10 min à 5 s: ${w.history.length}`);
   assert.ok(w.history.every((s) => s[0] <= 0 && s[0] >= -600));
 });

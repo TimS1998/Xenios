@@ -32,6 +32,7 @@ export default {
       fault: 'Störung',
       offline: 'Maschine/Mühle nicht erreichbar',
       grinder: 'Mühle',
+      care: 'Pflege fällig',
     },
     notConfigured: 'Push ist nicht eingerichtet',
     noSubscription: 'Dieses Gerät hat keine Benachrichtigungen abonniert',
@@ -111,6 +112,7 @@ export default {
     logLevel: 'Protokoll',
     history: 'Verlauf',
     historyEvery: 'Takt des Verlaufs',
+    firmwareCheck: 'Auf neue Firmware prüfen',
     trustProxy: 'Vertrauter Proxy',
     httpPort: 'Tunnel-Port',
     httpHost: 'Tunnel-Port: Adresse',
@@ -221,6 +223,11 @@ export default {
     noPassword: 'In der Sicherung fehlt das App-Passwort, sie wurde nicht eingespielt',
   },
   // Suche nach Aktualisierungen (Einstellungen → Server)
+  firmware: {
+    httpStatus: 'Mahlkönig-Seite antwortet HTTP {status}',
+    noAnswer: 'Mahlkönig-Seite antwortet nicht',
+    noLink: 'Kein Firmware-Download auf der Mahlkönig-Seite gefunden',
+  },
   update: {
     rateLimited: 'GitHub bremst gerade',
     httpStatus: 'GitHub antwortet HTTP {status}',

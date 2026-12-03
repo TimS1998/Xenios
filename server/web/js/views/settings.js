@@ -1,7 +1,7 @@
 // Einstellungen: die Hauptseite ist nur eine Übersicht in drei Gruppen (App, Espressomaschine, Server); jeder Eintrag
 // öffnet eine eigene Seite. Seiten mit Werten des Servers stehen in views/server.js.
 import { h, icon, fmt, fmtInt, snackbar, switchEl, sliderRow, ago } from '../ui.js';
-import { api, store, isClassic, classicPages, subscribe } from '../api.js';
+import { api, store, isClassic, classicPages, subscribe, directMode } from '../api.js';
 import { logout, applyTheme, localStorageGet, localStorageSet, inAndroidApp, navigate, navChoices, THEME_DEFAULTS, uiPalette, gaugeKey, gaugeChoice } from '../app.js';
 import { hiddenTabs, setTabHidden, COMPONENTS, isHidden, setComponentHidden, noSteamOn, setNoSteamOn, onPrefs } from '../prefs.js';
 import { t, setLang, pickLang, langChoice, setLangChoice, LANGS, LANG_NAMES } from '../../shared/i18n.js';
@@ -271,6 +271,25 @@ export const machineSettingsView = (part) => (root) => {
   return () => savebar.remove();
 };
 
+// Neueste Firmware laut Mahlkönig-Seite (prüft der Server; nicht im Direkt-Modus und nicht bei der alten DBL)
+function latestFirmware() {
+  const box = h('div', { class: 'small', style: { 'margin-top': '8px' } });
+  if (directMode) return box;
+  api('/api/firmware').then((f) => {
+    if (!f.enabled) return;
+    const when = f.checkedAt ? ago(f.checkedAt) : null;
+    box.replaceChildren(
+      f.latest
+        ? h('div', {}, t('settings.machine.firmwareLatest', { latest: f.latest.label }), ' · ',
+          h('strong', {}, f.newer ? t('settings.machine.firmwareNewer') : t('settings.machine.firmwareCurrent')))
+        : null,
+      f.error ? h('div', { class: 'muted' }, f.error) : null,
+      h('div', { class: 'muted' }, when ? t('settings.machine.firmwareChecked', { when }) : t('settings.machine.firmwareNotChecked'), ' · ',
+        h('a', { href: f.page, target: '_blank', rel: 'noopener noreferrer' }, t('settings.machine.firmwarePage'))));
+  }).catch(() => {});
+  return box;
+}
+
 // Wi-Fi (nur, wenn die Maschine ihre WLAN-Verbindung über die API meldet; die DBL tut es nicht) und Firmware mit
 // Zählern, als einklappbare Bereiche. Inhalt wird einmal geladen.
 export function deviceFolds() {
@@ -305,7 +324,8 @@ export function deviceFolds() {
         h('dt', {}, t('settings.machine.energyTotal')), h('dd', {}, `${fmt(m.MA_ENERGY_TOTAL_KWH, 2)} kWh`),
         h('dt', {}, t('settings.machine.maxCurrent')), h('dd', {}, `${fmtInt(m.MA_MAX_AMPERE)} A`),
         i.TZ_IND !== undefined ? h('dt', {}, t('settings.machine.timezoneIndex')) : null, i.TZ_IND !== undefined ? h('dd', {}, String(i.TZ_IND)) : null),
-      h('p', { class: 'muted small' }, t('settings.machine.firmwareHint')));
+      h('p', { class: 'muted small' }, t('settings.machine.firmwareHint')),
+      latestFirmware());
     } catch (e) {
       fwBox.replaceChildren(h('div', { class: 'muted small' }, e.message));
     }

@@ -2,6 +2,7 @@ package app.xeniabridge
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -25,6 +26,9 @@ import kotlin.concurrent.thread
  * oder „Direkt im Heimnetz“ (IP-Adressen von Maschine und Mühle, ohne Server).
  */
 class SetupActivity : Activity() {
+    /** Vor Android 13 setzt die App ihre Sprache selbst (siehe AppLanguage) */
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
+
     private var pendingScan: (() -> Unit)? = null
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

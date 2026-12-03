@@ -239,8 +239,8 @@ export default {
     grinderSub: 'Mühlen-Tab, Mühlen-Kacheln, Mahlvorgänge auf der Startseite',
     scaleTitle: 'Waage',
     scaleSub: 'Gewicht und Bezugsgewichte der internen Waage',
-    careTitle: 'Pflege (Backflush)',
-    careSub: 'Backflush-Erinnerung und Pflege-Kachel',
+    careTitle: 'Pflege',
+    careSub: 'Erinnerungen an Backflush, Entkalken & Co. und Pflege-Kachel',
   },
   // Direkt-Modus (ohne Server): Meldungen des Backends in der App (js/direct/backend.js)
   direct: {

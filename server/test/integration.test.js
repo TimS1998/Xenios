@@ -509,6 +509,16 @@ test('Bezugs-Analyse und Pflege über die API', async () => {
   assert.equal(r.json.backflush.due, false);
   r = await call('PUT', '/api/maintenance', { intervalDays: 10 });
   assert.equal(r.json.backflush.intervalDays, 10);
+  // Pflege-Aufgaben: Liste ändern, eigene dazu, einzeln abhaken
+  const list = r.json.tasks.map(({ id, on, every, unit }) => ({ id, on, every, unit }));
+  r = await call('PUT', '/api/maintenance', { tasks: [...list, { id: 'neu', name: 'Mühle reinigen', every: 100, unit: 'shots' }] });
+  assert.equal(r.status, 200);
+  const own = r.json.tasks.find((x) => x.custom);
+  assert.equal(own.name, 'Mühle reinigen');
+  r = await call('POST', `/api/maintenance/${own.id}/done`);
+  assert.equal(r.json.tasks.find((x) => x.id === own.id).shotsSince, 0);
+  assert.equal((await call('POST', '/api/maintenance/gibtsnicht/done')).status, 404);
+  assert.equal((await call('PUT', '/api/maintenance', { tasks: [{ id: 'descale', every: 0, unit: 'days' }] })).status, 400);
   r = await call('GET', '/api/maintenance', undefined, { auth: false });
   assert.equal(r.status, 401);
 });

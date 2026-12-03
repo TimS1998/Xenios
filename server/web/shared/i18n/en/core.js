@@ -116,6 +116,7 @@ export default {
   // Benachrichtigungen (Push) der Maschine
   events: {
     tankEmpty: { title: 'Water tank empty', body: 'Please refill the water.' },
+    careDue: { title: 'Maintenance due: {name}', days: 'Due after {n} days. Tick it off under Shots → Maintenance afterwards.', shots: 'Due after {n} shots. Tick it off under Shots → Maintenance afterwards.', bodyNever: 'Never logged yet. Tick it off under Shots → Maintenance afterwards.' },
     heated: { title: 'Xenia is ready', body: 'Group head {temp} °C (target {target} °C)' },
     steamReady: { title: 'Steam ready', body: 'Steam boiler {bar} bar' },
     poweredOn: { title: 'Xenia turned on', bodyEco: 'Eco mode', bodyHeating: 'Heating up …' },
@@ -152,6 +153,12 @@ export default {
     // Backflush-Runden und Pflege (setMaintenance)
     backflushCycles: 'Backflush: 1 to 20 cycles',
     nothingToChange: 'Nothing to change',
+    careUnknown: 'Unknown maintenance task',
+    careList: 'Maintenance: invalid task list',
+    careUnit: 'Maintenance: interval in days or shots',
+    careEvery: { days: 'Maintenance: every {min} to {max} days', shots: 'Maintenance: every {min} to {max} shots' },
+    careName: 'Maintenance: name with 1 to 40 characters',
+    careTooMany: 'Maintenance: at most {n} custom tasks',
     // Bluetooth-Waage der alten Xenia koppeln (scaleList, scaleConnect …)
     scaleClassicOnly: 'Only on the old Xenia (DBL)',
     scaleBadAddress: 'Invalid scale address',
@@ -206,6 +213,9 @@ export default {
     numberExpected: 'Number expected',
   },
   // Mühle (Mahlkönig E64 WS): Fehlermeldungen, Benachrichtigungen, Alarme
+  care: {
+    names: { backflush: 'Backflush', descale: 'Descale', gasket: 'Replace gasket', screen: 'Clean shower screen' },
+  },
   grinder: {
     noPassword: 'No grinder password in the configuration',
     noPasswordState: 'No grinder password configured – only basic data available.',

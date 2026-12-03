@@ -1,6 +1,6 @@
 // Bezugs-Protokoll: alle Bezüge dauerhaft (Server-Datei bzw. App-Speicher), Statistik, Filter, Pflege, CSV-Export.
 // Ein Bezug öffnet die Analyse (Kurve mit Vergleich, Kennzahlen, Bewertung).
-import { h, icon, fmt, fmtInt, snackbar, sheet, confirmDialog } from '../ui.js';
+import { h, icon, fmt, fmtInt, snackbar, sheet, confirmDialog, switchEl } from '../ui.js';
 import { api, subscribe, hasPaddle } from '../api.js';
 import { navigate } from '../app.js';
 import { isHidden } from '../prefs.js';
@@ -8,6 +8,18 @@ import { shotMetrics, dialIn, brewSeconds } from '../../shared/shot-analysis.js'
 import { TASTE } from '../../shared/machine-core.js';
 import { quickRate, adviceNote } from './shot-detail.js';
 import { t, locale } from '../../shared/i18n.js';
+
+// Pflege-Aufgabe: was noch bleibt („in 3 Tagen“, „noch 12 Bezüge“, „fällig“) und seit wann („vor 5 Tagen · 23 Bezüge“)
+export function careLeft(x) {
+  if (x.due) return t('shots.care.dueNow');
+  if (x.unit === 'shots') return t('shots.care.leftShots', { n: x.left, count: fmtInt(x.left) });
+  return x.left === 1 ? t('shots.care.tomorrow') : t('shots.care.leftDays', { n: x.left, count: fmtInt(x.left) });
+}
+export function careSince(x) {
+  if (x.lastAt === null) return t('shots.care.never');
+  if (x.daysSince === 0) return t('shots.care.sinceLessThanDay', { shots: fmtInt(x.shotsSince) });
+  return t('shots.care.since', { n: x.daysSince, days: fmtInt(x.daysSince), shots: fmtInt(x.shotsSince) });
+}
 
 // Backflush starten (direkte Pumpensteuerung, auch aus dem Skripte-Tab): erst nachfragen, dann mit Stopp in der Meldung.
 // Er trägt sich nach dem Lauf selbst als erledigt ein.
@@ -59,36 +71,76 @@ export function shotsView(root) {
     loadCare();
   }
 
-  // Pflege: Backflush-Erinnerung
+  // Pflege: Erinnerungen (Backflush, Entkalken, Dichtung, Duschsieb, eigene), Backflush starten und Runden
   async function loadCare() {
     if (isHidden('care')) return care.replaceChildren();
     let m;
-    try { m = (await api('/api/maintenance')).backflush; } catch { return care.replaceChildren(); }
-    const intervalSel = h('select', { class: 'text small-select', 'aria-label': t('shots.care.reminderAria') },
-      [3, 5, 7, 10, 14, 21, 30].map((d) => h('option', { value: d, selected: d === m.intervalDays }, t('shots.care.every', { n: d }))));
-    intervalSel.addEventListener('change', async () => {
-      try { await api('/api/maintenance', { method: 'PUT', body: { intervalDays: Number(intervalSel.value) } }); loadCare(); } catch (e) { snackbar(e.message); }
-    });
+    try { m = await api('/api/maintenance'); } catch { return care.replaceChildren(); }
+    const b = m.backflush;
+    const tasks = (m.tasks || []).filter((x) => x.on);
+    const dueN = tasks.filter((x) => x.due).length;
+    const done = async (x) => {
+      try { await api(`/api/maintenance/${encodeURIComponent(x.id)}/done`, { method: 'POST' }); snackbar(t('shots.care.loggedTask', { name: x.name })); loadCare(); } catch (e) { snackbar(e.message); }
+    };
+    const rows = tasks.map((x) => h('div', { class: `care-task${x.due ? ' due' : ''}` },
+      icon(x.due ? 'warn' : 'check', 's20'),
+      h('div', { class: 'grow' },
+        h('div', {}, x.name, h('span', { class: `small ${x.due ? 'warn-text' : 'muted'}` }, ' · ', careLeft(x))),
+        h('div', { class: 'small muted' }, careSince(x))),
+      x.id === 'backflush' && hasPaddle() ? h('button', { class: 'btn text', onclick: startBackflush, title: t('shots.backflush.start') }, icon('play', 's18'), h('span', { class: 'hide-narrow' }, t('shots.backflush.start'))) : null,
+      h('button', { class: `btn ${x.due ? 'filled' : 'tonal'}`, onclick: () => done(x), 'aria-label': t('shots.care.doneFor', { name: x.name }) }, icon('check', 's18'), t('shots.care.done'))));
     // Runden je Backflush (Rückspülen mit Blindsieb); nur mit direkter Pumpensteuerung, sonst gibt es „Starten“ nicht
     const cyclesSel = h('select', { class: 'text small-select', 'aria-label': t('shots.care.cyclesLabel') },
-      [...new Set([3, 5, 8, 10, 12, 15, 20, m.cycles])].sort((a, b) => a - b).map((n) => h('option', { value: n, selected: n === m.cycles }, t('shots.care.cyclesOption', { n }))));
+      [...new Set([3, 5, 8, 10, 12, 15, 20, b.cycles])].sort((a, c) => a - c).map((n) => h('option', { value: n, selected: n === b.cycles }, t('shots.care.cyclesOption', { n }))));
     cyclesSel.addEventListener('change', async () => {
       try { await api('/api/maintenance', { method: 'PUT', body: { cycles: Number(cyclesSel.value) } }); loadCare(); } catch (e) { snackbar(e.message); }
     });
-    const done = h('button', { class: `btn ${m.due ? 'filled' : 'tonal'}`, onclick: async () => {
-      try { await api('/api/maintenance/backflush', { method: 'POST' }); snackbar(t('shots.care.logged')); loadCare(); } catch (e) { snackbar(e.message); }
-    } }, icon('check', 's18'), t('shots.care.done'));
-    const run = h('button', { class: 'btn text', onclick: startBackflush }, icon('play', 's18'), t('shots.backflush.start'));
-    const status = m.lastAt === null ? t('shots.care.never')
-      : m.daysSince === 0 ? t('shots.care.sinceLessThanDay', { shots: fmtInt(m.shotsSince) })
-        : t('shots.care.since', { n: m.daysSince, days: fmtInt(m.daysSince), shots: fmtInt(m.shotsSince) });
-    care.replaceChildren(h('section', { class: `card care ${m.due ? 'due' : ''}` },
-      h('div', { class: 'row' },
-        icon(m.due ? 'warn' : 'check', 's20'),
-        h('div', { class: 'grow' }, h('div', {}, m.due ? t('shots.care.due') : t('shots.care.title')), h('div', { class: 'small muted' }, status)),
-        run, done),
-      h('div', { class: 'row', style: { 'margin-top': '8px' } }, h('span', { class: 'small muted grow' }, t('shots.care.reminder')), intervalSel),
-      hasPaddle() ? h('div', { class: 'row', style: { 'margin-top': '8px' } }, h('span', { class: 'small muted grow' }, t('shots.care.cycles')), cyclesSel) : null));
+    const showCycles = hasPaddle() && tasks.some((x) => x.id === 'backflush');
+    care.replaceChildren(h('section', { class: `card care ${dueN ? 'due' : ''}` },
+      h('div', { class: 'row care-head' },
+        h('h3', { class: 'grow' }, dueN ? t('shots.care.dueCount', { n: dueN, count: fmtInt(dueN) }) : t('shots.care.heading')),
+        h('button', { class: 'btn text', onclick: () => editCare(m.tasks || []) }, icon('tune', 's18'), t('shots.care.edit'))),
+      rows.length ? rows : h('p', { class: 'small muted' }, t('shots.care.none')),
+      showCycles ? h('div', { class: 'row', style: { 'margin-top': '8px' } }, h('span', { class: 'small muted grow' }, t('shots.care.cycles')), cyclesSel) : null));
+  }
+
+  // Aufgaben anpassen: an/aus, Intervall in Tagen oder Bezügen, eigene Aufgaben mit Namen
+  function editCare(tasks) {
+    const LIMITS = { days: [1, 730], shots: [5, 2000] };
+    let list = tasks.map((x) => ({ ...x }));
+    const box = h('div', { class: 'list care-edit' });
+    const paint = () => box.replaceChildren(...list.map((x, i) => {
+      const num = h('input', { class: 'text care-every', type: 'number', inputmode: 'numeric', min: LIMITS[x.unit][0], max: LIMITS[x.unit][1], value: x.every, 'aria-label': t('shots.care.everyLabel', { name: x.name || t('shots.care.newTask') }) });
+      num.addEventListener('input', () => { x.every = Math.round(Number(num.value)); });
+      const unit = h('select', { class: 'text', 'aria-label': t('shots.care.unitLabel') },
+        h('option', { value: 'days', selected: x.unit === 'days' }, t('shots.care.unitDays')),
+        h('option', { value: 'shots', selected: x.unit === 'shots' }, t('shots.care.unitShots')));
+      unit.addEventListener('change', () => { x.unit = unit.value; num.min = LIMITS[x.unit][0]; num.max = LIMITS[x.unit][1]; });
+      const name = x.custom
+        ? h('input', { class: 'text', type: 'text', maxlength: 40, value: x.name || '', placeholder: t('shots.care.namePlaceholder'), 'aria-label': t('shots.care.nameLabel') })
+        : h('div', { class: 'care-name' }, x.name);
+      if (x.custom) name.addEventListener('input', () => { x.name = name.value; });
+      return h('div', { class: 'care-edit-row' },
+        h('div', { class: 'row' },
+          h('div', { class: 'grow' }, name),
+          x.custom ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('shots.care.remove'), title: t('shots.care.remove'), onclick: () => { list.splice(i, 1); paint(); } }, icon('del')) : null,
+          switchEl({ checked: x.on, label: x.name || t('shots.care.newTask'), onChange: (on) => { x.on = on; } })),
+        h('div', { class: 'row care-interval' }, h('span', { class: 'small muted' }, t('shots.care.everyPrefix')), num, unit));
+    }));
+    paint();
+    const add = h('button', { class: 'btn tonal', type: 'button', onclick: () => { list.push({ id: '', name: '', custom: true, on: true, every: 30, unit: 'days' }); paint(); box.lastChild?.querySelector('input')?.focus(); } }, icon('add', 's18'), t('shots.care.add'));
+    const save = h('button', { class: 'btn filled', type: 'button', onclick: async () => {
+      try {
+        await api('/api/maintenance', { method: 'PUT', body: { tasks: list.map(({ id, name, on, every, unit, custom }) => ({ id, on, every, unit, ...(custom ? { name: String(name || '').trim() } : {}) })) } });
+        close();
+        snackbar(t('shots.care.saved'));
+        loadCare();
+      } catch (e) { snackbar(e.message); }
+    } }, t('common.save'));
+    const close = sheet(t('shots.care.editTitle'), h('div', {},
+      h('p', { class: 'small muted' }, t('shots.care.editHint')),
+      box,
+      h('div', { class: 'row', style: { 'margin-top': '12px', 'justify-content': 'space-between' } }, add, save)));
   }
 
   // Einstell-Assistent: letzten Bezug mit einem Tipp bewerten, danach die Empfehlung für den nächsten
