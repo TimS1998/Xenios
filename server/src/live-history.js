@@ -1,6 +1,6 @@
 // Verlauf der Sensorwerte für die Kachel „Verlauf“ und das Widget „Verlauf“. Der Server fragt die Maschine ohnehin
-// regelmäßig ab, auch ohne offene App, und merkt sich dabei alle 5 s Temperaturen und Drücke, so lange wie eingestellt
-// (Einstellungen → System → Verlauf). Die Datei übersteht Neustarts; geschrieben wird höchstens alle 10 Minuten und
+// regelmäßig ab, auch ohne offene App, und merkt sich dabei im eingestellten Takt (Standard 5 s) Temperaturen und Drücke,
+// so lange wie eingestellt (Einstellungen → System → Verlauf; die Abfrage ist nie seltener als der Takt, siehe index.js). Die Datei übersteht Neustarts; geschrieben wird höchstens alle 10 Minuten und
 // beim Beenden, das schont die SD-Karte eines Raspberry Pi.
 import { JsonStore } from './store.js';
 
@@ -8,10 +8,10 @@ const SAVE_MS = 10 * 60e3;
 const r1 = (v, d = 1) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10 ** d) / 10 ** d);
 
 export class LiveHistory {
-  // spanMs: liefert die eingestellte Dauer; file: null = nur im Speicher
+  // spanMs, everyMs: liefern die eingestellte Dauer bzw. den Takt (oder feste Zahl); file: null = nur im Speicher
   constructor({ spanMs = () => 10 * 60e3, everyMs = 5000, file = null } = {}) {
     this.spanMs = spanMs;
-    this.everyMs = everyMs;
+    this.everyMs = typeof everyMs === 'function' ? everyMs : () => everyMs;
     this.store = file ? new JsonStore(file, { samples: [] }, { compact: true }) : null;
     const saved = this.store?.data.samples;
     // Einträge: [t, Brühgruppe, Brühkessel, Pumpendruck, Dampfdruck]
@@ -24,7 +24,9 @@ export class LiveHistory {
     // Uhr zurückgestellt (z. B. Raspberry Pi ohne Uhr nach dem Start): Werte „aus der Zukunft“ verwerfen
     while (this.samples.length && this.samples[this.samples.length - 1][0] > now) this.samples.pop();
     const last = this.samples[this.samples.length - 1];
-    if (last && now - last[0] < this.everyMs) return;
+    // etwas Spielraum (bis 250 ms): die Abfragen kommen nicht auf die Millisekunde genau
+    const every = this.everyMs();
+    if (last && now - last[0] < every - Math.min(250, every / 4)) return;
     this.samples.push([now, r1(m.temp?.group), r1(m.temp?.boiler), r1(m.pressure?.pump), r1(m.pressure?.steam, 2)]);
     const from = now - this.spanMs();
     let old = 0;

@@ -1,6 +1,6 @@
 // Server-API, Live-Zustand (Server-Sent Events) und einfacher Store.
 import { isHidden } from './prefs.js';
-import { t } from '../shared/i18n.js';
+import { t, lang } from '../shared/i18n.js';
 
 const listeners = new Set();
 export const store = {
@@ -66,7 +66,8 @@ export async function api(path, { method = 'GET', body, raw = false, binary = fa
     if (r.status >= 400) throw new ApiError(r.status, r.data?.error || t('app.api.error', { status: r.status }));
     return r.data;
   }
-  const headers = { Accept: raw ? '*/*' : 'application/json' };
+  // X-Lang: Meldungen des Servers in der Sprache der App
+  const headers = { Accept: raw ? '*/*' : 'application/json', 'X-Lang': lang() };
   if (method !== 'GET') {
     headers['X-Xenia'] = '1';
     headers['Content-Type'] = binary ? 'application/zip' : 'application/json';
@@ -115,7 +116,7 @@ export function connect() {
     return;
   }
   if (es || document.visibilityState === 'hidden') return;
-  es = new EventSource('/api/stream', { withCredentials: true });
+  es = new EventSource(`/api/stream?lang=${lang()}`, { withCredentials: true });
   es.addEventListener('open', () => {
     store.connected = true;
     notify('conn');

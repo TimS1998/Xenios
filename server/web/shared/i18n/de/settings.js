@@ -7,7 +7,7 @@ export default {
     groupServer: 'Server',
     groupAccount: 'Konto',
     appearance: 'Darstellung',
-    appearanceSub: 'Design, Hell/Dunkel, Farben, Manometer',
+    appearanceSub: 'Sprache, Design, Hell/Dunkel, Farben, Manometer',
     view: 'Leiste & Ansicht',
     viewSub: 'Tabs der Leiste, Mühle, Waage und Pflege ausblenden',
     appConnection: 'App-Verbindung',
@@ -196,6 +196,13 @@ export default {
     doseTitle: 'Standard-Dosis',
     doseHint: 'Die Waage misst nur die Ausbeute in der Tasse. Ohne angebundene Mühle gilt diese Dosis für neue Bezüge, damit das Verhältnis berechnet wird. Am einzelnen Bezug lässt sie sich überschreiben. Leer = keine.',
     dose: 'Dosis (g)',
+  },
+  // Unterseite „Darstellung“: Sprache dieses Geräts (Name jeder Sprache in ihr selbst, siehe LANG_NAMES)
+  language: {
+    title: 'Sprache',
+    auto: 'Wie das Gerät ({lang})',
+    hint: 'Gilt für dieses Gerät, auch für Benachrichtigungen und Meldungen des Servers. Die App lädt nach dem Wechsel neu.',
+    android: 'Widgets und Verbindungs-Bildschirm folgen der Wahl ab Android 13, sonst der Sprache des Handys.',
   },
   // Unterseite „Darstellung“
   theme: {
@@ -462,8 +469,10 @@ export default {
     timezoneSystem: 'System ({tz})',
     serverTime: 'Serverzeit: {time}',
     history: 'Verlauf',
-    historyHint: 'Der Server zeichnet Temperaturen und Drücke alle 5 s auf, auch wenn keine App offen ist. In der Kachel „Verlauf“ lässt sich so weit zurückblättern. Gilt für alle Geräte.',
+    historyHint: 'Der Server zeichnet Temperaturen und Drücke auf, auch wenn keine App offen ist. In der Kachel „Verlauf“ lässt sich so weit zurückblättern. Gilt für alle Geräte.',
     historyKeep: 'Aufzeichnen für',
+    historyEvery: 'Aufzeichnen alle',
+    historyEveryHint: 'So oft fragt der Server die Maschine mindestens ab, auch ausgeschaltet und ohne offene App.',
   },
   // System → Sicherung
   backup: {

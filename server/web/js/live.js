@@ -12,9 +12,10 @@ export const SERIES = [
   { key: 'sb', get label() { return t('home.live.series.sb'); }, axis: 'bar', cls: 'sb' },
 ];
 
-// Sichtbarer Ausschnitt der Kachel; ältere eigene Werte werden auf den Takt des Servers (5 s) ausgedünnt
+// Sichtbarer Ausschnitt der Kachel; ältere eigene Werte werden auf den Takt des Servers ausgedünnt
+// (Einstellungen → System → Verlauf, Standard 5 s)
 export const WINDOW_MS = 10 * 60e3;
-const COARSE_MS = 5000;
+const coarseMs = () => (store.server?.history?.everyS || 5) * 1000;
 
 // [{t, bg, bb, pu, sb}], nach t sortiert
 export const liveHistory = [];
@@ -46,7 +47,7 @@ async function backfill(lastT, now) {
   const span = spanMs();
   // Ganz laden, wenn ältere Werte fehlen (erster Start, Dauer verlängert), sonst nur die Lücke seit dem letzten Wert
   const full = !liveHistory.length || liveHistory[0].t > now - span + 60e3;
-  if (!full && now - lastT < 2 * COARSE_MS) return;
+  if (!full && now - lastT < 2 * coarseMs()) return;
   loading = true;
   try {
     const d = await api(`/api/history?s=${Math.ceil((full ? span : now - lastT) / 1000) + 5}`);
@@ -59,15 +60,16 @@ async function backfill(lastT, now) {
   }
 }
 
-// Werte vom Server einsortieren; wo die App selbst schon einen Wert hat (näher als 2,5 s), gilt ihrer
+// Werte vom Server einsortieren; wo die App selbst schon einen Wert hat (näher als ein halber Takt), gilt ihrer
 function merge(incoming) {
   const out = [];
+  const half = coarseMs() / 2;
   let i = 0;
   for (const s of incoming) {
     while (i < liveHistory.length && liveHistory[i].t <= s.t) out.push(liveHistory[i++]);
     const prev = out[out.length - 1];
     const next = liveHistory[i];
-    if ((prev && s.t - prev.t < COARSE_MS / 2) || (next && next.t - s.t < COARSE_MS / 2)) continue;
+    if ((prev && s.t - prev.t < half) || (next && next.t - s.t < half)) continue;
     out.push(s);
   }
   while (i < liveHistory.length) out.push(liveHistory[i++]);
@@ -86,9 +88,10 @@ function tidy(now) {
   const until = now - WINDOW_MS;
   if (until - thinnedTo < 60e3) return;
   const keep = [];
+  const step = coarseMs() - 250;
   let kept = null;
   for (const s of liveHistory) {
-    if (s.t > thinnedTo && s.t < until && kept && s.t - kept.t < COARSE_MS) continue;
+    if (s.t > thinnedTo && s.t < until && kept && s.t - kept.t < step) continue;
     keep.push(s);
     kept = s;
   }

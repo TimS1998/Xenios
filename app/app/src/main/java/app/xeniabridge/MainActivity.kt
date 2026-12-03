@@ -432,6 +432,16 @@ class MainActivity : Activity() {
             runOnUiThread { ExactAlarms.openSettings(this@MainActivity) }
         }
 
+        /** Eigene Sprache der App ("" = Sprache des Handys), gemeinsam für Server- und Direkt-Modus */
+        @JavascriptInterface
+        fun language(): String = AppLanguage.get(applicationContext)
+
+        @JavascriptInterface
+        fun setLanguage(tag: String) {
+            if (tag.length > 10) return
+            runOnUiThread { AppLanguage.set(applicationContext, tag) }
+        }
+
         @JavascriptInterface
         fun getNoSteamOn(): Boolean = prefs.noSteamOn
 

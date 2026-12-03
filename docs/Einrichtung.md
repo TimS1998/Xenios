@@ -111,6 +111,7 @@ Alles lässt sich in der App unter **Einstellungen** ändern (Gruppen Espressoma
 | Funktionen der App | `features.paddle` / `scriptEditor` / `settings` / `clockSync` | an |
 | Zeitzone für Zeitplan und Wecker | `timezone` | System bzw. `TZ` |
 | Verlauf: so lange zeichnet der Server Temperaturen und Drücke auf (auch ohne offene App), Kachel „Verlauf“ blättert so weit zurück | `history.minutes` (10–1440, gespeichert in `data/live-history.json`) | 60 |
+| Verlauf: Takt der Aufzeichnung; so oft fragt der Server die Maschine mindestens ab, auch ausgeschaltet und ohne offene App | `history.everyS` (1–60 Sekunden) | 5 |
 | App-Passwort ändern (meldet andere Geräte ab) | `auth.passwordHash` | – |
 | Anmeldedauer | `auth.sessionDays` | 90 |
 | Sicherung herunterladen / einspielen (ZIP) | `config.json` plus Dateien im Datenordner | – |

@@ -4,6 +4,7 @@ import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT, loadConfig, updateConfigFile, migrateSecrets, applyTimezone, secretBox } from './config.js';
@@ -24,7 +25,15 @@ import { packBackup, applyBackupFiles, refreshLiveConfig, BACKUP_MAX } from './b
 import { ensureCert, certFingerprint } from './tls.js';
 import { widgetExtras } from './widget.js';
 import { LiveHistory } from './live-history.js';
-import { t } from '../web/shared/i18n.js';
+import { t, lang, pickLang, withLang, scopeLang } from '../web/shared/i18n.js';
+
+// Sprache je Anfrage: X-Lang (App), ?lang= (Live-Stream), sonst die erste Sprache aus Accept-Language
+const requestLangStore = new AsyncLocalStorage();
+scopeLang(() => requestLangStore.getStore());
+function requestLang(req) {
+  const q = /[?&]lang=([a-zA-Z-]{2,10})/.exec(req.url || '')?.[1];
+  return pickLang(req.headers['x-lang'] || q || String(req.headers['accept-language'] || '').split(',')[0]);
+}
 
 const log = logger('server');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -76,9 +85,11 @@ export function createApp(cfg, hooks = {}) {
   const instance = crypto.randomBytes(12).toString('base64url');
 
   // --- Live-Updates per Server-Sent Events ----------------------------------
+  // data: Wert oder Funktion; beides wird in der Sprache des Empfängers zu Text (Getter und Funktionen mit t())
   function send(stream, event, data) {
     try {
-      stream.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      const json = withLang(stream.lang, () => JSON.stringify(typeof data === 'function' ? data() : data));
+      stream.write(`event: ${event}\ndata: ${json}\n\n`);
     } catch { /* Verbindung weg */ }
   }
   function broadcast(event, data) {
@@ -86,7 +97,10 @@ export function createApp(cfg, hooks = {}) {
   }
   let lastMachineJson = '';
   // Verlauf der Sensorwerte für Kachel und Widget „Verlauf“ (der Server fragt die Maschine ohnehin ab)
-  const liveHistory = new LiveHistory({ spanMs: () => cfg.history.minutes * 60e3, file: path.join(cfg.dataDir, 'live-history.json') });
+  const historyEveryMs = () => cfg.history.everyS * 1000;
+  const liveHistory = new LiveHistory({ spanMs: () => cfg.history.minutes * 60e3, everyMs: historyEveryMs, file: path.join(cfg.dataDir, 'live-history.json') });
+  // Die Maschine nie seltener abfragen, als der Verlauf aufzeichnet (auch ausgeschaltet und ohne offene App)
+  machine.recordEveryMs = historyEveryMs;
   machine.on('state', () => {
     const snap = machine.snapshot();
     liveHistory.add(snap);
@@ -97,10 +111,15 @@ export function createApp(cfg, hooks = {}) {
     }
   });
   grinder.on('state', () => broadcast('grinder', grinder.snapshot()));
+  // Ereignisse mit ev.text (Funktion) werden je Empfänger in dessen Sprache neu getextet
   const onEvent = (ev) => {
-    broadcast('event', ev);
+    const render = () => ({ ...ev, ...ev.text?.() });
+    broadcast('event', render);
     if (!ev.silent || ev.topic !== 'grinder') {
-      push.notify(ev.topic, { title: ev.title, body: ev.body, tag: ev.tag, at: ev.at }).catch(() => {});
+      push.notify(ev.topic, () => {
+        const e = render();
+        return { title: e.title, body: e.body, tag: e.tag, at: e.at };
+      }).catch(() => {});
     }
   };
   machine.on('event', onEvent);
@@ -167,7 +186,7 @@ export function createApp(cfg, hooks = {}) {
     if (started) machine.kick();
     if (written.includes('tls-cert.pem') || written.includes('tls-key.pem')) hooks.onTls?.();
     setTimeout(() => hooks.onListeners?.(), 300).unref?.();
-    broadcast('server', serverInfo());
+    broadcast('server', serverInfo);
     return { ok: true, files: written };
   }
 
@@ -180,7 +199,7 @@ export function createApp(cfg, hooks = {}) {
     push: { enabled: push.enabled, publicKey: cfg.push.publicKey, topics: pushTopics() },
     machine: { api: cfg.machine.api === 'classic' ? 'classic' : 'bbs', look: lookState(cfg.machine.look) },
     grinder: { enabled: cfg.grinder.enabled, databaseDownload: Boolean(cfg.grinder.allowDatabaseDownload) },
-    history: { minutes: cfg.history.minutes },
+    history: { minutes: cfg.history.minutes, everyS: cfg.history.everyS },
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
 
@@ -189,7 +208,7 @@ export function createApp(cfg, hooks = {}) {
     cfg, sessions, limiter, machine, grinder, setup, hooks, instance, version: VERSION, fetchImpl: hooks.fetchImpl,
     devicesStarted: () => started,
     startDevices,
-    broadcastServer: () => broadcast('server', serverInfo()),
+    broadcastServer: () => broadcast('server', serverInfo),
     takeBackup,
     restoreBackup,
   });
@@ -220,7 +239,7 @@ export function createApp(cfg, hooks = {}) {
     const now = Date.now();
     const s = Number(query?.get('s'));
     const samples = liveHistory.list(now, s > 0 ? s * 1000 : undefined);
-    return { minutes: cfg.history.minutes, everyS: liveHistory.everyMs / 1000, samples: samples.map(([at, ...v]) => [Math.round((at - now) / 1000), ...v]) };
+    return { minutes: cfg.history.minutes, everyS: cfg.history.everyS, samples: samples.map(([at, ...v]) => [Math.round((at - now) / 1000), ...v]) };
   });
   function directMachine() {
     let host = '';
@@ -264,6 +283,8 @@ export function createApp(cfg, hooks = {}) {
     return { ok: true, prefs: normalizePrefs(body.prefs) };
   });
   route('POST', '/api/push/prefs', async ({ body }) => ({ prefs: push.prefsFor(String(body.endpoint || '')) }));
+  // Sprache der Benachrichtigungen dieses Geräts: die der Anfrage (nach dem Sprachwechsel in den Einstellungen)
+  route('POST', '/api/push/lang', async ({ body }) => ({ ok: push.setLang(String(body.endpoint || '')) }));
   route('POST', '/api/push/unsubscribe', async ({ body }) => {
     push.unsubscribe(String(body.endpoint || ''));
     return { ok: true };
@@ -320,7 +341,11 @@ export function createApp(cfg, hooks = {}) {
     }
   }
 
-  async function handle(req, res) {
+  function handle(req, res) {
+    return requestLangStore.run(requestLang(req), () => handleRequest(req, res));
+  }
+
+  async function handleRequest(req, res) {
     const { ip, secure, trusted } = clientInfo(req);
     securityHeaders(res, { secure });
     const url = new URL(req.url, 'http://x');
@@ -387,6 +412,7 @@ export function createApp(cfg, hooks = {}) {
       'X-Accel-Buffering': 'no',
     });
     res.write('retry: 3000\n\n');
+    res.lang = lang();
     send(res, 'snapshot', { machine: machine.snapshot(), grinder: grinder.snapshot(), server: serverInfo() });
     streams.add(res);
     updateViewers();

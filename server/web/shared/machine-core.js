@@ -4,7 +4,7 @@ import { Emitter, MemoryStore } from './emitter.js';
 import { logger } from './log.js';
 import { dialIn, STRENGTH, shotPhases, taredCurve, curveYield } from './shot-analysis.js';
 import { MACHINE_API, CLASSIC_SETTING_FIELDS, machineApiId, normalizeLive } from './machine-api.js';
-import { t, tRaw, locale } from './i18n.js';
+import { t, tRaw, locale, textEvent } from './i18n.js';
 
 export { MACHINE_API, CLASSIC_SETTING_FIELDS, machineApiId } from './machine-api.js';
 
@@ -311,6 +311,7 @@ export class Machine extends Emitter {
     this.history = opts.history || new MemoryStore({ shots: [] });
     if (opts.log) log = opts.log;
     this.viewers = 0;
+    this.recordEveryMs = null; // Server: () => Takt des Verlaufs in ms
     this.state = {
       online: false, lastSeen: null, error: null,
       status: null, statusKey: 'unknown', statusLabel: t('core.status.unknown'),
@@ -382,7 +383,15 @@ export class Machine extends Emitter {
     this._timer.unref?.();
   }
 
+  // Pause bis zur nächsten Abfrage; nie länger als der Takt des Verlaufs (recordEveryMs, nur auf dem Server gesetzt),
+  // solange die Maschine antwortet
   _interval() {
+    const ms = this._pollMs();
+    const every = this.state.online ? this.recordEveryMs?.() : 0;
+    return every > 0 ? Math.min(ms, every) : ms;
+  }
+
+  _pollMs() {
     const s = this.state;
     if (s.shot.running || s.status === 4) return this.cfg.pollActiveMs;
     // nach einer Aktion (App, Widget, Wecker) eine Weile schnell nachsehen, auch ohne offene App: die Maschine meldet
@@ -500,7 +509,7 @@ export class Machine extends Emitter {
     s.pressure.steamSet = this._recentSaved('steamSet') ?? num(single.SB_SET_PRESS ?? general.SB_SET_PRESS);
     s.pressure.pumpSet = num(single.PU_SET_PRESS);
     const tankOk = num(single.PU_SENS_WATER_TANK_LEVEL) === 1;
-    if (s.tankOk !== null && s.tankOk && !tankOk) this._event('tank', { title: t('core.events.tankEmpty.title'), body: t('core.events.tankEmpty.body') });
+    if (s.tankOk !== null && s.tankOk && !tankOk) this._event('tank', () => ({ title: t('core.events.tankEmpty.title'), body: t('core.events.tankEmpty.body') }));
     s.tankOk = tankOk;
     this._checkCounter(num(overview.MA_EXTRACTIONS), overview.MA_LAST_EXTRACTION_ML);
     s.counters = {
@@ -577,17 +586,17 @@ export class Machine extends Emitter {
     } else if (!s.heated && s.temp.group !== null && s.temp.groupSet !== null && s.temp.group >= s.temp.groupSet - 0.8) {
       s.heated = true;
       if (prevStatus !== null) {
-        this._event('heated', {
+        this._event('heated', () => ({
           title: t('core.events.heated.title'),
           body: t('core.events.heated.body', { temp: fmt(s.temp.group), target: fmt(s.temp.groupSet) }),
           tag: 'heated',
-        });
+        }));
       }
     }
     if (on && s.steamOn && s.pressure.steamSet) {
       if (!s.steamReady && s.pressure.steam >= s.pressure.steamSet - 0.1) {
         s.steamReady = true;
-        if (prevStatus !== null) this._event('steam', { title: t('core.events.steamReady.title'), body: t('core.events.steamReady.body', { bar: fmt(s.pressure.steam, 2) }), tag: 'steam' });
+        if (prevStatus !== null) this._event('steam', () => ({ title: t('core.events.steamReady.title'), body: t('core.events.steamReady.body', { bar: fmt(s.pressure.steam, 2) }), tag: 'steam' }));
       }
     } else {
       s.steamReady = false;
@@ -596,8 +605,8 @@ export class Machine extends Emitter {
     // Ein-/Ausschalten, das nicht aus der App kam (Timer, Taste, Auto-Aus)
     if (prevStatus !== null && prevStatus !== status && Date.now() - this._lastAppAction > 15000) {
       const was = MA_STATUS[prevStatus]?.key;
-      if (was === 'off' && (status === 1 || status === 2)) this._event('power', { title: t('core.events.poweredOn.title'), body: status === 2 ? t('core.events.poweredOn.bodyEco') : t('core.events.poweredOn.bodyHeating'), tag: 'power' });
-      if ((prevStatus === 1 || prevStatus === 2) && status === 0) this._event('power', { title: t('core.events.poweredOff.title'), body: t('core.events.poweredOff.body'), tag: 'power' });
+      if (was === 'off' && (status === 1 || status === 2)) this._event('power', () => ({ title: t('core.events.poweredOn.title'), body: status === 2 ? t('core.events.poweredOn.bodyEco') : t('core.events.poweredOn.bodyHeating'), tag: 'power' }));
+      if ((prevStatus === 1 || prevStatus === 2) && status === 0) this._event('power', () => ({ title: t('core.events.poweredOff.title'), body: t('core.events.poweredOff.body'), tag: 'power' }));
     }
     if (status === 6 && prevStatus !== 6) {
       // Lief gerade ein Bezug bzw. Skript, den Abbruch festhalten (Dashboard „Status“ zeigt ihn bis zum nächsten Bezug)
@@ -605,8 +614,9 @@ export class Machine extends Emitter {
       const what = s.shot.running ? (title ? 'script' : 'shot') : this._backflush ? 'backflush' : null;
       const text = { script: () => t('core.lastFault.script', { title }), shot: () => t('core.lastFault.shot'), backflush: () => t('core.lastFault.backflush') }[what];
       const body = { script: () => t('core.events.fault.bodyScript', { title }), shot: () => t('core.events.fault.bodyShot'), backflush: () => t('core.events.fault.bodyBackflush') }[what];
-      s.lastFault = { at: new Date().toISOString(), text: text ? text() : t('core.lastFault.machine') };
-      this._event('fault', { title: t('core.events.fault.title'), body: body ? body() : t('core.events.fault.body'), tag: 'fault' });
+      // Text als Getter: erst beim Senden in der Sprache des Empfängers
+      s.lastFault = { at: new Date().toISOString(), get text() { return text ? text() : t('core.lastFault.machine'); } };
+      this._event('fault', () => ({ title: t('core.events.fault.title'), body: body ? body() : t('core.events.fault.body'), tag: 'fault' }));
     }
     if (prevStatus !== status) this.kick(this.cfg.pollActiveMs);
     this.emit('state');
@@ -645,18 +655,20 @@ export class Machine extends Emitter {
       s.lastShot = shot;
       shot.no = (s.counters?.extractions ?? null) !== null ? s.counters.extractions + this._liveStarts.length : null;
       this._log(shot);
-      const parts = [`${fmt((shot.brewMs ?? timeMs) / 1000)} s`];
-      if (shot.weight) parts.push(`${fmt(shot.weight)} g`);
-      else if (shot.volumeMl) parts.push(`${fmt(shot.volumeMl, 0)} ml`);
-      if (shot.maxPressure) parts.push(t('core.events.shotDone.maxPressure', { bar: fmt(shot.maxPressure) }));
-      this._event('shot', { title: t('core.events.shotDone.title'), body: parts.join(' · '), tag: 'shot', shotId: shot.id });
+      this._event('shot', () => {
+        const parts = [`${fmt((shot.brewMs ?? timeMs) / 1000)} s`];
+        if (shot.weight) parts.push(`${fmt(shot.weight)} g`);
+        else if (shot.volumeMl) parts.push(`${fmt(shot.volumeMl, 0)} ml`);
+        if (shot.maxPressure) parts.push(t('core.events.shotDone.maxPressure', { bar: fmt(shot.maxPressure) }));
+        return { title: t('core.events.shotDone.title'), body: parts.join(' · '), tag: 'shot', shotId: shot.id };
+      });
     }
   }
 
   _markOnline() {
     const s = this.state;
     if (!s.online && this._offlineNotified) {
-      this._event('offline', { title: t('core.events.online.title'), body: t('core.events.online.body'), tag: 'offline-machine' });
+      this._event('offline', () => ({ title: t('core.events.online.title'), body: t('core.events.online.body'), tag: 'offline-machine' }));
     }
     s.online = true;
     s.error = null;
@@ -674,14 +686,16 @@ export class Machine extends Emitter {
     this._failSince ??= Date.now();
     if (!this._offlineNotified && Date.now() - this._failSince > 3 * 60e3) {
       this._offlineNotified = true;
-      this._event('offline', { title: t('core.events.offline.title'), body: t('core.events.offline.body'), tag: 'offline-machine' });
+      this._event('offline', () => ({ title: t('core.events.offline.title'), body: t('core.events.offline.body'), tag: 'offline-machine' }));
     }
     this.emit('state');
   }
 
-  _event(topic, msg) {
-    log.info(`Ereignis ${topic}: ${msg.title} – ${msg.body}`);
-    this.emit('event', { topic, ...msg, at: new Date().toISOString() });
+  // render: () => ({ title, body, tag … }), damit der Server die Texte je Empfänger in dessen Sprache bilden kann
+  _event(topic, render) {
+    const ev = textEvent({ topic, at: new Date().toISOString() }, render);
+    log.info(`Ereignis ${topic}: ${ev.title} – ${ev.body}`);
+    this.emit('event', ev);
   }
 
   // Passt das eingestellte Modell? Wie der Verbindungstest beim Einrichten: /api/v2/general hat nur die neue Xenia.
@@ -1762,7 +1776,7 @@ export class Machine extends Emitter {
     this._backflushLoop(run)
       .catch((e) => {
         log.warn(`Backflush abgebrochen: ${e.message}`);
-        this._event('shot', { title: t('core.events.backflushAborted.title'), body: e.message, tag: 'backflush' });
+        this._event('shot', () => ({ title: t('core.events.backflushAborted.title'), body: e.message, tag: 'backflush' }));
       })
       .finally(() => {
         this._backflush = null;
@@ -1808,11 +1822,11 @@ export class Machine extends Emitter {
       this._acted();
     }
     if (run.stop) {
-      this._event('shot', { title: t('core.events.backflushStopped.title'), body: t('core.events.backflushStopped.body'), tag: 'backflush' });
+      this._event('shot', () => ({ title: t('core.events.backflushStopped.title'), body: t('core.events.backflushStopped.body'), tag: 'backflush' }));
       return;
     }
     this.markBackflush();
-    this._event('shot', { title: t('core.events.backflushDone.title'), body: t('core.events.backflushDone.body', { n: cycles }), tag: 'backflush' });
+    this._event('shot', () => ({ title: t('core.events.backflushDone.title'), body: t('core.events.backflushDone.body', { n: cycles }), tag: 'backflush' }));
   }
 
   async details() {

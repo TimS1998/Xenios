@@ -452,10 +452,14 @@ export const serverPage = (part) => (root) => {
       h('div', { class: 'row', style: { 'margin-top': '8px', 'flex-wrap': 'wrap' } },
         h('button', { type: 'button', class: 'btn tonal', onclick: downloadBackup }, icon('download', 's18'), t('settings.backup.download')),
         h('button', { type: 'button', class: 'btn tonal', onclick: restoreBackup }, icon('upload', 's18'), t('settings.backup.restore'))));
-    // Verlauf der Sensorwerte (Kachel „Verlauf“): Dauer der Aufzeichnung auf dem Server
+    // Verlauf der Sensorwerte (Kachel „Verlauf“): Dauer und Takt der Aufzeichnung auf dem Server
     const history = card(t('settings.system.history'), 'history',
       h('p', { class: 'small muted' }, t('settings.system.historyHint')),
-      pick(t('settings.system.historyKeep'), 'history.minutes', [[10, '10 min'], [60, '1 h'], [180, '3 h'], [720, '12 h'], [1440, '24 h']]));
+      h('div', { class: 'small muted', style: { 'margin-top': '12px' } }, t('settings.system.historyKeep')),
+      pick(t('settings.system.historyKeep'), 'history.minutes', [[10, '10 min'], [60, '1 h'], [180, '3 h'], [720, '12 h'], [1440, '24 h']]),
+      h('div', { class: 'small muted', style: { 'margin-top': '12px' } }, t('settings.system.historyEvery')),
+      pick(t('settings.system.historyEvery'), 'history.everyS', [[1, '1 s'], [2, '2 s'], [5, '5 s'], [10, '10 s']]),
+      h('p', { class: 'small muted' }, t('settings.system.historyEveryHint')));
     return [system, time, history, backup];
   }
 

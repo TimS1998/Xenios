@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { JsonStore } from './store.js';
 import { logger } from './log.js';
-import { t } from '../web/shared/i18n.js';
+import { t, lang, withLang, pickLang } from '../web/shared/i18n.js';
 
 const log = logger('push');
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
@@ -98,6 +98,7 @@ export class PushService {
       keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
       prefs: normalizePrefs(prefs),
       session: sessionId,
+      lang: lang(),
       created: Date.now(),
     });
     this.store.data.subs = list.slice(-50);
@@ -107,6 +108,15 @@ export class PushService {
   unsubscribe(endpoint) {
     this.store.data.subs = this.store.data.subs.filter((s) => s.endpoint !== endpoint);
     this.store.save(0);
+  }
+
+  // Sprache des Geräts für seine Benachrichtigungen (nach dem Wechsel in den Einstellungen)
+  setLang(endpoint) {
+    const sub = this.store.data.subs.find((s) => s.endpoint === endpoint);
+    if (!sub || sub.lang === lang()) return false;
+    sub.lang = lang();
+    this.store.save(0);
+    return true;
   }
 
   prefsFor(endpoint) {
@@ -141,14 +151,16 @@ export class PushService {
   }
 
   // Sendet an alle Abos, die das Thema eingeschaltet haben.
+  // message: Objekt oder Funktion; eine Funktion liefert die Texte je Abo in dessen Sprache
   async notify(topic, message) {
     if (!this.enabled) return 0;
     const subs = this.store.data.subs.filter((s) => s.prefs?.[topic] !== false);
+    const texts = subs.map((s) => (typeof message === 'function' ? withLang(s.lang, message) : message));
     let ok = 0;
     await Promise.all(
-      subs.map(async (s) => {
+      subs.map(async (s, i) => {
         try {
-          if (await this.sendToSub(s, { topic, ...message })) ok++;
+          if (await this.sendToSub(s, { topic, ...texts[i], lang: pickLang(s.lang) })) ok++;
         } catch (e) {
           log.warn(`Push-Fehler: ${e.message}`);
         }

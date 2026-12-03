@@ -3,7 +3,7 @@ import path from 'node:path';
 import { JsonStore } from './store.js';
 import { logger } from './log.js';
 import { httpError } from './machine.js';
-import { t } from '../web/shared/i18n.js';
+import { t, textEvent } from '../web/shared/i18n.js';
 
 const log = logger('zeitplan');
 export const SCHEDULE_ACTION_KEYS = ['on', 'eco', 'off'];
@@ -81,7 +81,7 @@ export class Scheduler {
         await this.machine.power(r.action, r.steam ?? undefined);
         this.lastRun.set(r.id, key);
         log.info(`${scheduleActions()[r.action]} (${hhmm}${r.label ? `, ${r.label}` : ''})`);
-        this.onEvent({ topic: 'power', ...scheduleEventText(r.action, hhmm, r.label), tag: 'schedule', at: now.toISOString() });
+        this.onEvent(textEvent({ topic: 'power', tag: 'schedule', at: now.toISOString() }, () => scheduleEventText(r.action, hhmm, r.label)));
       } catch (e) {
         log.warn(`${scheduleActions()[r.action]} um ${hhmm} fehlgeschlagen: ${e.message}`);
       }

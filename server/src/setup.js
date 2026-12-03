@@ -7,7 +7,10 @@ import readline from 'node:readline';
 import { configPath, loadConfig, updateConfigFile } from './config.js';
 import { hashPassword, passwordProblem } from './auth.js';
 import { deviceUrl } from './admin.js';
-import { t } from '../web/shared/i18n.js';
+import { t, setLang } from '../web/shared/i18n.js';
+
+// Sprache: XENIOS_LANG=en für Englisch, sonst Deutsch (nicht LANG: Raspberry Pi OS steht ab Werk auf en_GB)
+setLang(process.env.XENIOS_LANG);
 
 const file = configPath();
 const nonInteractive = process.argv.includes('--yes');
@@ -74,7 +77,7 @@ async function main() {
   const which = await ask(t('server.setup.whichXenia'), cfg.machine.api === 'classic' ? '2' : '1');
   changes['machine.api'] = which === '2' || /^alt/i.test(which) ? 'classic' : 'bbs';
   if (!cfg._locked.includes('machine.url')) changes['machine.url'] = await askUrl(t('server.fields.machineUrl'), cfg.machine.url);
-  const useGrinder = !/^n/i.test(await ask(t('server.setup.useGrinder'), cfg.grinder.enabled ? 'j' : 'n'));
+  const useGrinder = !/^n/i.test(await ask(t('server.setup.useGrinder'), cfg.grinder.enabled ? t('common.yes').charAt(0) : 'n'));
   changes['grinder.enabled'] = useGrinder;
   if (useGrinder) {
     if (!cfg._locked.includes('grinder.url')) changes['grinder.url'] = await askUrl(t('server.fields.grinderUrl'), cfg.grinder.url);

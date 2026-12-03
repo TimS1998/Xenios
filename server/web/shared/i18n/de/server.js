@@ -110,6 +110,7 @@ export default {
     sessionDays: 'Anmeldedauer',
     logLevel: 'Protokoll',
     history: 'Verlauf',
+    historyEvery: 'Takt des Verlaufs',
     trustProxy: 'Vertrauter Proxy',
     httpPort: 'Tunnel-Port',
     httpHost: 'Tunnel-Port: Adresse',
