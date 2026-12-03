@@ -8,10 +8,10 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ProgressBar
@@ -95,8 +95,9 @@ object SetupStyle {
         else font(a, t, R.font.open_sans_regular, Typeface.create("sans-serif", Typeface.NORMAL))
     }
 
+    /** Schriften aus res/font gibt es erst ab Android 8; davor die Systemschrift */
     private fun font(a: Activity, t: WidgetTheme, id: Int, material: Typeface): Typeface =
-        if (t.xenia) runCatching { a.resources.getFont(id) }.getOrDefault(material) else material
+        if (t.xenia && Build.VERSION.SDK_INT >= 26) runCatching { a.resources.getFont(id) }.getOrDefault(material) else material
 
     private fun walk(v: View, f: (View) -> Unit) {
         f(v)
@@ -133,7 +134,9 @@ object SetupStyle {
         // eine Zeile; passt der Text nicht (schmale Handys, z. B. „IP finden – Anleitung“), wird die Schrift kleiner
         // statt umzubrechen (der Knopf würde sonst abgeschnitten und aus der Reihe rutschen)
         b.maxLines = 1
-        b.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_SP)
+        // automatische Schriftgröße erst ab Android 8; davor wird zu langer Text mit „…“ gekürzt
+        if (Build.VERSION.SDK_INT >= 26) b.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_SP)
+        else b.ellipsize = TextUtils.TruncateAt.END
         b.setTextColor(states(fg, alpha(t.onSurface, 0.38f)))
         b.minHeight = (40 * d).toInt()
         b.minimumHeight = (40 * d).toInt()
@@ -160,22 +163,12 @@ object SetupStyle {
         e.highlightColor = alpha(t.primary, 0.3f)
         e.minHeight = (48 * d).toInt()
         e.setPadding((14 * d).toInt(), (10 * d).toInt(), (14 * d).toInt(), (10 * d).toInt())
-        e.textCursorDrawable?.setTint(t.primary)
+        if (Build.VERSION.SDK_INT >= 29) e.textCursorDrawable?.setTint(t.primary)
     }
 
     /** Leisten in der Seitenfarbe, Symbole dunkel auf hell bzw. hell auf dunkel */
     private fun bars(a: Activity, t: WidgetTheme) {
-        val w = a.window
-        w.isNavigationBarContrastEnforced = false
-        w.isStatusBarContrastEnforced = false
-        if (Build.VERSION.SDK_INT < 35) {
-            @Suppress("DEPRECATION")
-            w.statusBarColor = t.surface
-            @Suppress("DEPRECATION")
-            w.navigationBarColor = t.surface
-        }
         val light = Color.luminance(t.surface) > 0.5f
-        val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        w.insetsController?.setSystemBarsAppearance(if (light) mask else 0, mask)
+        SystemBars.paint(a.window, t.surface, t.surface, light, light)
     }
 }

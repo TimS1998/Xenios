@@ -1,8 +1,20 @@
 {
-  "http": { "port": 8180 },
-  "https": { "enabled": false },
-  "machine": { "url": "http://127.0.0.1:8091" },
-  "grinder": { "url": "https://127.0.0.1:8092" },
+  "http": {
+    "port": 8180
+  },
+  "https": {
+    "enabled": false
+  },
+  "machine": {
+    "url": "http://127.0.0.1:8091"
+  },
+  "grinder": {
+    "url": "https://127.0.0.1:8092"
+  },
   "timezone": "Europe/Berlin",
-  "dataDir": "../data-dev"
+  "dataDir": "../data-dev",
+  "push": {
+    "publicKey": "BHshYmGDRnTlKg1rAlQymxOtaMkmA1Y9ViAMAMVyfEy9XZSfwfnpmssRWZrzTeUXNG5ZB5svFKDY4zpTaqYVyL4",
+    "privateKey": "enc:v1:DjQ5u2oG0m0WQpWs:UyzwdBa2pWvExlLm3eKazA:JF2sRNZC0hHBaLqHETA3VELqUXl0C7tAc9btrWQ8NmlXA4LUN5ZZ67goTQ"
+  }
 }

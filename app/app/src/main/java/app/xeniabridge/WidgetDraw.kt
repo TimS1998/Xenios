@@ -13,6 +13,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.Build
 import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.cos
@@ -86,6 +87,27 @@ class WidgetTheme(
                 json?.optString("palette") == "xenia",
             )
         }
+
+        /**
+         * Bis Android 9 hat das System keinen Dunkelmodus: Activities übernehmen dann „Dunkel“ bzw. „Hell“ aus dem Design
+         * der App (Nacht-Ressourcen: dunkles Theme, Farben aus values-night); bei einem Wechsel baut sich MainActivity neu auf.
+         * Ab Android 10 entscheidet wie bisher das System (DayNight). In attachBaseContext, nach [AppLanguage.wrap].
+         */
+        fun wrapNight(base: Context): Context {
+            if (Build.VERSION.SDK_INT >= 29) return base
+            val night = (base.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            val dark = load(base).dark
+            if (dark == night) return base
+            // Nur hell/dunkel überschreiben; Drehen, Bildschirmgröße und Schriftgröße folgen weiter dem System
+            // (fontScale 0 und uiMode ohne Gerätetyp gelten als „nicht gesetzt“). Diese Überschreibung ersetzt die von
+            // AppLanguage.wrap, statt sie zu ergänzen: deshalb die Sprache von dort mitnehmen.
+            val override = Configuration().apply {
+                fontScale = 0f
+                uiMode = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                setLocales(base.resources.configuration.locales)
+            }
+            return base.createConfigurationContext(override)
+        }
     }
 }
 
@@ -94,7 +116,9 @@ class WidgetPainter(private val ctx: Context, val t: WidgetTheme, val wDp: Float
     val bitmap: Bitmap = Bitmap.createBitmap(max(1, (wDp * s).roundToInt()), max(1, (hDp * s).roundToInt()), Bitmap.Config.ARGB_8888)
     val c = Canvas(bitmap)
     // Schrift je Design: Xenia „Open Sans“ wie die Web-Oberfläche der Maschine, Material die Systemschrift
-    private fun font(id: Int, fallback: Typeface): Typeface = runCatching { ctx.resources.getFont(id) }.getOrDefault(fallback)
+    // (Schriften aus res/font gibt es erst ab Android 8; davor die Systemschrift)
+    private fun font(id: Int, fallback: Typeface): Typeface =
+        if (Build.VERSION.SDK_INT >= 26) runCatching { ctx.resources.getFont(id) }.getOrDefault(fallback) else fallback
     /** Text aus strings.xml (für die Widgets, die nur den Painter haben) */
     fun str(id: Int, vararg args: Any): String = if (args.isEmpty()) ctx.getString(id) else ctx.getString(id, *args)
     fun plural(id: Int, n: Int, vararg args: Any): String = ctx.resources.getQuantityString(id, n, *args)

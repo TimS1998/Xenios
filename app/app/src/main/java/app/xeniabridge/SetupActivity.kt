@@ -26,8 +26,8 @@ import kotlin.concurrent.thread
  * oder „Direkt im Heimnetz“ (IP-Adressen von Maschine und Mühle, ohne Server).
  */
 class SetupActivity : Activity() {
-    /** Vor Android 13 setzt die App ihre Sprache selbst (siehe AppLanguage) */
-    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
+    /** Vor Android 13 setzt die App ihre Sprache selbst (siehe AppLanguage), vor Android 10 hell/dunkel (WidgetTheme) */
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(WidgetTheme.wrapNight(AppLanguage.wrap(newBase)))
 
     private var pendingScan: (() -> Unit)? = null
 
@@ -47,16 +47,20 @@ class SetupActivity : Activity() {
         setContentView(R.layout.activity_setup)
         val root = findViewById<ScrollView>(R.id.scroll)
         SetupStyle.apply(this, root) // im Design der App (Material oder Xenia, hell/dunkel)
-        root.setOnApplyWindowInsetsListener { v, insets ->
-            val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-            v.setPadding(b.left, b.top, b.right, b.bottom)
-            // Tastatur offen: Inhalt so weit hochschieben, dass das Feld, in dem getippt wird, sichtbar bleibt
-            if (insets.isVisible(WindowInsets.Type.ime())) v.post { revealFocused(root) }
-            insets
-        }
-        // auch beim Wechsel in ein anderes Feld, während die Tastatur schon offen ist
-        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
-            if (now != null && root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) root.post { revealFocused(root) }
+        // Bis Android 10 legt das System den Inhalt selbst zwischen die Leisten und verkleinert das Fenster für die
+        // Tastatur (adjustResize); die ScrollView hält das Feld mit dem Fokus dann von sich aus sichtbar.
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener { v, insets ->
+                val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                v.setPadding(b.left, b.top, b.right, b.bottom)
+                // Tastatur offen: Inhalt so weit hochschieben, dass das Feld, in dem getippt wird, sichtbar bleibt
+                if (insets.isVisible(WindowInsets.Type.ime())) v.post { revealFocused(root) }
+                insets
+            }
+            // auch beim Wechsel in ein anderes Feld, während die Tastatur schon offen ist
+            root.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+                if (now != null && root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) root.post { revealFocused(root) }
+            }
         }
 
         val prefs = Prefs(this)

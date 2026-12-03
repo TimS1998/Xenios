@@ -68,19 +68,19 @@ class PowerTileService : TileService() {
         val tile = qsTile ?: return
         tile.icon = Icon.createWithResource(this, R.drawable.ic_power)
         tile.label = getString(R.string.tile_label)
-        when {
+        val subtitle = when {
             busy -> {
                 // sofort den Zielzustand zeigen
                 tile.state = if (note == getString(R.string.switch_note_on)) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-                tile.subtitle = note ?: "…"
+                note ?: "…"
             }
             s == null || !s.online -> {
                 tile.state = Tile.STATE_UNAVAILABLE
-                tile.subtitle = if (Prefs(this).configured) getString(R.string.state_offline) else getString(R.string.state_login)
+                if (Prefs(this).configured) getString(R.string.state_offline) else getString(R.string.state_login)
             }
             else -> {
                 tile.state = if (s.isOn) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-                tile.subtitle = when {
+                when {
                     s.shot -> getString(R.string.state_shot)
                     s.isEco -> getString(R.string.state_eco)
                     s.isOff -> getString(R.string.state_off)
@@ -89,6 +89,8 @@ class PowerTileService : TileService() {
                 }
             }
         }
+        // Untertitel erst ab Android 10; davor zeigt die Kachel den Zustand nur über an/aus/nicht verfügbar
+        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = subtitle
         tile.updateTile()
     }
 

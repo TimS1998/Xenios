@@ -1,6 +1,6 @@
 # Android-App
 
-Native App (Kotlin, ohne Fremd-Bibliotheken, ab Android 11) im Ordner [`app/`](../app). Sie zeigt die Web-App des eigenen Servers und ergänzt, was eine Web-App nicht kann:
+Native App (Kotlin, ohne Fremd-Bibliotheken, ab Android 7.1, siehe [Ältere Geräte](#ältere-geräte-android-71-bis-10)) im Ordner [`app/`](../app). Sie zeigt die Web-App des eigenen Servers und ergänzt, was eine Web-App nicht kann:
 
 | Funktion | Beschreibung |
 |---|---|
@@ -92,7 +92,7 @@ Die Adresse des Repos steht fest in [`AppUpdate.kt`](../app/app/src/main/java/ap
 - Die neue APK zielt auf eine ausreichend neue Android-Version (`targetSdk`). Android 16 verlangt mindestens 34, die Version danach 35; Xenios hat 36. Hebt Android die Grenze weiter an, kommt wieder der Dialog, bis die App nachzieht.
 
 Sonst zeigt Android den üblichen Bestätigungsdialog, und die App öffnet ihn selbst. Das ist der Fall:
-- unter **Android 11**: Die Installation ohne Rückfrage gibt es dort noch nicht, also immer mit Dialog.
+- bis **Android 11**: Die Installation ohne Rückfrage gibt es dort noch nicht, also immer mit Dialog.
 - wenn ein **App-Store** die App installiert und dabei die Update-Zuständigkeit für sich beansprucht hat (Android 14+). Dann fragt Android bei Updates aus anderer Quelle nach.
 - bei der **Entwickler-Verifizierung** von Android für Apps außerhalb des Play Store: Ist sie nicht erreichbar oder schlägt sie fehl, fragt Android nach oder bricht die Installation ab. Für die Installation von Hand gilt dasselbe.
 
@@ -140,6 +140,14 @@ Ordner `app/` in Android Studio öffnen und *Run* drücken (Variante mit Updater
 4. Widgets: Startbildschirm lange drücken → *Widgets* → *Xenios*. Kachel: Schnelleinstellungen bearbeiten → *Xenios* hineinziehen.
 
 Spätere Versionen meldet *Einstellungen → App-Update*. Mit Updater installiert die App sie selbst, ohne Updater öffnet sie den Download (siehe [App-Update](#app-update)).
+
+### Ältere Geräte (Android 7.1 bis 10)
+Die App läuft ab Android 7.1, etwa auf einem älteren Tablet mit LineageOS 14.1 an der Wand. Neuere Android-Funktionen nutzt sie nur, wo es sie gibt. Darauf achten:
+- **WebView ab Version 111.** Die Oberfläche läuft in der WebView des Systems. Auf alten Geräten und Custom-ROMs ist sie oft veraltet, dann bleibt die Seite leer oder lädt nur halb. Abhilfe: Chrome oder „Android System WebView“ aus dem Play Store aktualisieren und unter *Entwickleroptionen → WebView-Implementierung* auswählen (Android 7 bis 9). Für Android 7 gibt es Chrome höchstens bis Version 119; das reicht.
+- **App-Update (Variante mit Updater):** Bis Android 7.1 gilt statt der Erlaubnis für Xenios der Schalter *Einstellungen → Sicherheit → Unbekannte Herkunft*; „Installieren“ öffnet diese Seite. Android fragt bei jedem Update nach.
+- **Downloads und gespeicherte Dateien** landen bis Android 9 im Download-Ordner der App (`Android/data/app.xeniabridge/files/Download`) und stehen in der Download-Liste. Beim Deinstallieren der App löscht Android sie mit, wichtige Sicherungen also vorher woandershin kopieren.
+- **Hell und dunkel:** Bis Android 9 kennt das System keinen Dunkelmodus. Die App-Fenster (Hintergrund beim Laden, Einrichtung, Dialoge) folgen dann dem Design der App (*Einstellungen → Darstellung → Helligkeit*): „Dunkel“ macht sie dunkel, „Hell“ und „System“ hell. Nach einem Wechsel baut sich das Fenster einmal neu auf und öffnet dieselbe Seite wieder (im Notbetrieb erst beim nächsten Öffnen). Widgets sind bei „System“ hell.
+- **Darstellung:** Open Sans (Design Xenia) in Einrichtung und Widgets erst ab Android 8, davor die Systemschrift. Die Schnelleinstellungs-Kachel zeigt den Zustand als Text erst ab Android 10, davor nur an, aus oder nicht verfügbar. Bis Android 7.1 bleibt die Navigationsleiste bei hellem Design schwarz (helle Symbole gibt es dort nicht).
 
 ## Test mit der Simulation
 ```bash

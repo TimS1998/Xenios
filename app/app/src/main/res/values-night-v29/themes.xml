@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ab Android 10 wie bisher DayNight (sonst ginge values-night vor values-v29) -->
+    <style name="Theme.Xenia.Base" parent="android:Theme.DeviceDefault.DayNight" />
+</resources>

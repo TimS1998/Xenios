@@ -33,7 +33,13 @@ internal object Installer {
     /** Bestätigung der Installation, die Android verlangt hat, während die App nicht sichtbar war */
     @Volatile private var pendingConfirm: Intent? = null
 
-    fun allowed(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+    /** Ab Android 8 je App erteilt; davor gilt der Schalter „Unbekannte Herkunft“ für alle Apps */
+    fun allowed(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= 26) return context.packageManager.canRequestPackageInstalls()
+        @Suppress("DEPRECATION")
+        val unknownSources = Settings.Secure.INSTALL_NON_MARKET_APPS
+        return Settings.Secure.getInt(context.contentResolver, unknownSources, 0) == 1
+    }
 
     /** Nach erteilter Erlaubnis weiterinstallieren, ausstehende Bestätigung zeigen. */
     fun resume(activity: Activity) {
@@ -52,7 +58,10 @@ internal object Installer {
         if (!allowed(activity)) {
             prefs.updateInstallAsked = System.currentTimeMillis()
             try {
-                activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
+                activity.startActivity(
+                    if (Build.VERSION.SDK_INT >= 26) Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))
+                    else Intent(Settings.ACTION_SECURITY_SETTINGS)
+                )
             } catch (_: Exception) {
                 AppUpdate.report("", activity.getString(R.string.update_install_no_setting))
             }
@@ -126,9 +135,14 @@ internal object Installer {
      */
     private fun verify(context: Context, apk: File, r: AppUpdate.Release) {
         val pm = context.packageManager
-        val info = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: throw IOException(context.getString(R.string.update_install_unreadable))
+        // Bis Android 8.1 ohne signingInfo: dort nur App und Build-Nummer prüfen, den Schlüssel prüft Android beim Installieren
+        val legacy = Build.VERSION.SDK_INT < 28
+        val info = pm.getPackageArchiveInfo(apk.path, if (legacy) 0 else PackageManager.GET_SIGNING_CERTIFICATES) ?: throw IOException(context.getString(R.string.update_install_unreadable))
         if (info.packageName != context.packageName) throw IOException(context.getString(R.string.update_install_other_app))
-        if (info.longVersionCode != r.build) throw IOException(context.getString(R.string.update_install_build_mismatch))
+        @Suppress("DEPRECATION")
+        val build = if (legacy) info.versionCode.toLong() else info.longVersionCode
+        if (build != r.build) throw IOException(context.getString(R.string.update_install_build_mismatch))
+        if (legacy) return
         val si = info.signingInfo ?: return // manche Android-Versionen lesen die Signatur eines Archivs nicht
         val theirs = (if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory)?.toSet().orEmpty()
         val own = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners?.toSet().orEmpty()
@@ -142,7 +156,7 @@ internal object Installer {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setSize(apk.length())
-            setInstallReason(PackageManager.INSTALL_REASON_USER)
+            if (Build.VERSION.SDK_INT >= 26) setInstallReason(PackageManager.INSTALL_REASON_USER)
             // Ab Android 12: Update der App durch sich selbst ohne Rückfrage (braucht UPDATE_PACKAGES_WITHOUT_USER_ACTION)
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             if (Build.VERSION.SDK_INT >= 33) setPackageSource(PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
@@ -157,8 +171,10 @@ internal object Installer {
                     }
                 }
                 // Explizit an den eigenen Receiver; MUTABLE, weil Android Status und Bestätigungs-Intent einträgt
+                // (vor Android 12 ist jeder PendingIntent veränderbar, das Flag gibt es dort nicht)
                 val status = Intent(context, UpdateReceiver::class.java)
-                val pi = PendingIntent.getBroadcast(context, id, status, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+                val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+                val pi = PendingIntent.getBroadcast(context, id, status, PendingIntent.FLAG_UPDATE_CURRENT or mutable)
                 session.commit(pi.intentSender)
             }
         } catch (e: Exception) {

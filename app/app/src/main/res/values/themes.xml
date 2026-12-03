@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Xenia" parent="android:Theme.DeviceDefault.DayNight">
+    <!-- Bis Android 9 ohne DayNight (gibt es erst ab Android 10, siehe values-v29); dunkel in values-night -->
+    <style name="Theme.Xenia.Base" parent="android:Theme.DeviceDefault.Light.NoActionBar" />
+
+    <style name="Theme.Xenia" parent="Theme.Xenia.Base">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@color/surface</item>

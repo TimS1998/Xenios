@@ -25,7 +25,8 @@ android {
 
     defaultConfig {
         applicationId = "app.xeniabridge"
-        minSdk = 30
+        // Android 7.1: ältere Tablets mit LineageOS 14.1 (neuere APIs nur hinter Versionsprüfungen, siehe Lint „NewApi“)
+        minSdk = 25
         targetSdk = 36
         versionCode = buildNumber
         versionName = "$appVersion ($buildNumber)"

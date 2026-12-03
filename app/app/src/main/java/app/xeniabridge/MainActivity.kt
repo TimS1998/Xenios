@@ -14,7 +14,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
@@ -43,8 +42,8 @@ import java.util.concurrent.Executors
  * angemeldet über das Geräte-Token als Cookie.
  */
 class MainActivity : Activity() {
-    /** Vor Android 13 setzt die App ihre Sprache selbst (siehe AppLanguage) */
-    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
+    /** Vor Android 13 setzt die App ihre Sprache selbst (siehe AppLanguage), vor Android 10 hell/dunkel (WidgetTheme) */
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(WidgetTheme.wrapNight(AppLanguage.wrap(newBase)))
 
     private lateinit var web: WebView
     private lateinit var frame: BarFrame
@@ -89,8 +88,9 @@ class MainActivity : Activity() {
             onBack = { load(intent, fresh = true) },
             onSetup = { openSetup() },
             onDirect = if (prefs.machineIp.isNullOrBlank()) null else ({ enterFallback(lastPath) }))
-        // Android 15 zeichnet randlos: Inhalt nicht unter Status- und Navigationsleiste legen
-        frame.setOnApplyWindowInsetsListener { v, insets ->
+        // Android 15 zeichnet randlos: Inhalt nicht unter Status- und Navigationsleiste legen.
+        // Bis Android 10 legt das System den Inhalt selbst zwischen die Leisten (nie randlos), dort braucht es das nicht.
+        if (Build.VERSION.SDK_INT >= 30) frame.setOnApplyWindowInsetsListener { v, insets ->
             val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout())
             v.setPadding(b.left, b.top, b.right, b.bottom)
             // Verbraucht: sonst meldet die WebView dieselben Ränder als safe-area und die Seite rückt ein zweites Mal ein
@@ -196,22 +196,9 @@ class MainActivity : Activity() {
         val top = barTop ?: bg
         val bottom = barBottom ?: bg
         if (::frame.isInitialized) frame.setBars(top, bottom)
-        // Android legt sonst einen halbdurchsichtigen Schleier über die Leisten (wirkt schwarz statt in App-Farbe)
-        window.isNavigationBarContrastEnforced = false
-        window.isStatusBarContrastEnforced = false
-        // Bis Android 14 (nicht randlos) färbt das System die Leisten selbst
-        if (Build.VERSION.SDK_INT < 35) {
-            @Suppress("DEPRECATION")
-            window.statusBarColor = top
-            @Suppress("DEPRECATION")
-            window.navigationBarColor = bottom
-        }
         // Symbole dunkel auf hellen Leisten, hell auf dunklen
         fun light(c: Int) = if (barTop == null && barBottom == null) !dark else Color.luminance(c) > 0.5f
-        var flags = 0
-        if (light(top)) flags = flags or WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-        if (light(bottom)) flags = flags or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        window.insetsController?.setSystemBarsAppearance(flags, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+        SystemBars.paint(window, top, bottom, light(top), light(bottom))
     }
 
     // Zoom-Tasten (Geräte- und Fernbedienungstasten) haben in der App keine Wirkung
@@ -301,9 +288,28 @@ class MainActivity : Activity() {
             .setMimeType(mimeType)
             .setTitle(name)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+        // Bis Android 9 bräuchte der öffentliche Download-Ordner eine Speicher-Berechtigung: dann in den der App
+        if (Build.VERSION.SDK_INT >= 29) req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+        else req.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name)
         getSystemService(DownloadManager::class.java).enqueue(req)
         Toast.makeText(this, getString(R.string.main_toast_download, name), Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * Bis Android 9 (ohne MediaStore.Downloads): Download-Ordner der App, braucht keine Berechtigung; in der Download-Liste
+     * sichtbar. Eine gleichnamige Datei bleibt stehen („name (2).ext“). Gibt den Namen der gespeicherten Datei zurück.
+     */
+    @Suppress("DEPRECATION")
+    private fun saveLegacy(name: String, mime: String, bytes: ByteArray): String {
+        val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: throw IllegalStateException(getString(R.string.main_save_impossible))
+        val stem = name.substringBeforeLast('.')
+        val ext = name.substring(stem.length)
+        var file = java.io.File(dir, name)
+        var n = 2
+        while (file.exists()) file = java.io.File(dir, "$stem (${n++})$ext")
+        file.writeBytes(bytes)
+        getSystemService(DownloadManager::class.java).addCompletedDownload(file.name, file.name, true, mime, file.absolutePath, file.length(), true)
+        return file.name
     }
 
     private fun showLoadError(message: String) {
@@ -330,11 +336,15 @@ class MainActivity : Activity() {
             val pin = prefs.localPin
             val local = prefs.localUrl?.let { Uri.parse(it) }
             val url = Uri.parse(error.url)
-            val cert = error.certificate.x509Certificate
-            val ok = !pin.isNullOrEmpty() && cert != null && local != null && url.host == local.host && url.port == local.port &&
-                LocalTls.applies(url.host) && DirectHttp.sha256Hex(cert.encoded).equals(pin, ignoreCase = true)
+            val ok = !pin.isNullOrEmpty() && local != null && url.host == local.host && url.port == local.port && LocalTls.applies(url.host) &&
+                certDer(error.certificate)?.let { DirectHttp.sha256Hex(it).equals(pin, ignoreCase = true) } == true
             if (ok) handler.proceed() else handler.cancel()
         }
+
+        /** Zertifikat als DER; getX509Certificate gibt es erst ab Android 10, davor steht es im gespeicherten Zustand */
+        private fun certDer(c: android.net.http.SslCertificate): ByteArray? =
+            if (Build.VERSION.SDK_INT >= 29) c.x509Certificate?.encoded
+            else android.net.http.SslCertificate.saveState(c)?.getByteArray("x509-certificate")
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (isOwnUrl(request.url)) return false
@@ -424,6 +434,15 @@ class MainActivity : Activity() {
             // „Ohne Dampf einschalten“ einmalig aus der Web-App übernehmen; danach führt die App die Einstellung
             if (!prefs.noSteamOnSet) runCatching { prefs.noSteamOn = org.json.JSONObject(json).optBoolean("noSteamOn") }
             if (changed) Widgets.redrawAll(applicationContext)
+            // Vor Android 10 folgt hell/dunkel des Fensters dem Design der App (WidgetTheme.wrapNight): bei Wechsel neu aufbauen
+            // (nicht im Notbetrieb: der ginge dabei verloren; dann beim nächsten Öffnen)
+            if (changed && Build.VERSION.SDK_INT < 29) runOnUiThread {
+                val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+                if (isFinishing || fallback || night == WidgetTheme.load(applicationContext).dark) return@runOnUiThread
+                // danach dieselbe Seite wieder öffnen (meist Einstellungen → Darstellung)
+                web.url?.let { Uri.parse(it).path }?.takeIf { it.startsWith("/") }?.let { intent.putExtra(EXTRA_PATH, it) }
+                recreate()
+            }
         }
 
         /** Erlaubnis „Wecker und Erinnerungen“ (Widgets alle 5 s): erteilt? */
@@ -518,13 +537,18 @@ class MainActivity : Activity() {
         fun saveFile(name: String, mime: String, base64: String) {
             val safe = name.replace(Regex("[^A-Za-z0-9._\\- ]"), "_").take(80).ifBlank { "xenia.dat" }
             try {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, safe)
-                    put(MediaStore.Downloads.MIME_TYPE, mime.substringBefore(';'))
-                }
-                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException(getString(R.string.main_save_impossible))
-                contentResolver.openOutputStream(uri)?.use { it.write(android.util.Base64.decode(base64, android.util.Base64.DEFAULT)) }
-                runOnUiThread { Toast.makeText(this@MainActivity, getString(R.string.main_save_done, safe), Toast.LENGTH_SHORT).show() }
+                val type = mime.substringBefore(';')
+                val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                val saved = if (Build.VERSION.SDK_INT >= 29) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, safe)
+                        put(MediaStore.Downloads.MIME_TYPE, type)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException(getString(R.string.main_save_impossible))
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    safe
+                } else saveLegacy(safe, type, bytes)
+                runOnUiThread { Toast.makeText(this@MainActivity, getString(R.string.main_save_done, saved), Toast.LENGTH_SHORT).show() }
             } catch (e: Exception) {
                 runOnUiThread { Toast.makeText(this@MainActivity, getString(R.string.main_save_failed, e.message.toString()), Toast.LENGTH_LONG).show() }
             }
