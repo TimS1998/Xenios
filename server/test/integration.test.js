@@ -233,6 +233,7 @@ test('Mühle: Login, Statistik, Downloads; DB-Download standardmäßig gesperrt'
   assert.equal(g.info.typeName, 'E64 WS');
   assert.equal(g.stats.totalGrinds, 180);
   assert.equal(g.recipes.filter((r) => r.active).length, 2);
+  assert.deepEqual(g.recipes.filter((r) => r.selected).map((r) => r.index), [2], 'gewählt ist Platz 2 (SelectedRecipeIndex 1)');
   assert.equal(g.settings.coffeeMachine.manufacturer, 'Xenia');
   assert.ok(!JSON.stringify(g).includes('mock-secret-not-real'), 'WLAN-Passwort der Mühle darf nie herausgegeben werden');
   let r = await fetch(base + '/api/grinder/grinds.csv', { headers: { Cookie: cookie } });

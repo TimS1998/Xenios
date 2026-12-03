@@ -115,7 +115,7 @@ Beispiel (gekürzt):
 | `portafilters` | erkannte Siebträger (Gewicht, Toleranz, Rezept) |
 | `recipe_modes`, `recipe_types`, `recipe_icons`, `grind_trigger_modes`, `brew_dose_types` | Nachschlagetabellen |
 
-**`settings`** (Auszug): `System.Language` (en_US), `System.WelcomeName`, `timezoneId` (Europe/Berlin), `Grinding.SelectedRecipeIndex`, `Grinding.OvershootWeight`, `Gbw.LastGbwCalibrationDate`, `Agsa.AgsaUponRecipeChange`, `Standby.LedEnabled`, `Cloud.ConnectionEnabled`, `Cloud.State.*`, `Gbs.State.*`, `Wifi.Mode/StaSsid/StaDhcp/Enabled`, **`Wifi.StaPassword` (geheim)**, **`Role.Owner.LoginData` (geheim)** sowie
+**`settings`** (Auszug): `System.Language` (en_US), `System.WelcomeName`, `timezoneId` (Europe/Berlin), `Grinding.SelectedRecipeIndex` (gewähltes Rezept, **ab 0 gezählt**: `0` = Platz 1, `2` = Platz 3; `recipe_index` zählt dagegen ab 1), `Grinding.OvershootWeight`, `Gbw.LastGbwCalibrationDate`, `Agsa.AgsaUponRecipeChange`, `Standby.LedEnabled`, `Cloud.ConnectionEnabled`, `Cloud.State.*`, `Gbs.State.*`, `Wifi.Mode/StaSsid/StaDhcp/Enabled`, **`Wifi.StaPassword` (geheim)**, **`Role.Owner.LoginData` (geheim)** sowie
 ```json
 "M2m.CoffeeMachinesConfig": {"CoffeeMachines::CmXenia": {"host": "192.168.178.55", "pollInterval": 2000},
                               "activeCm": "CoffeeMachines::CmXenia", "manufacturer": "Xenia", "modelName": "", "serialNo": ""}
