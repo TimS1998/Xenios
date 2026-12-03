@@ -202,7 +202,7 @@ export default {
     title: 'Sprache',
     auto: 'Wie das Gerät ({lang})',
     hint: 'Gilt für dieses Gerät, auch für Benachrichtigungen und Meldungen des Servers. Die App lädt nach dem Wechsel neu.',
-    android: 'Widgets und Verbindungs-Bildschirm folgen der Wahl ab Android 13, sonst der Sprache des Handys.',
+    android: 'In der App gilt sie auch für Widgets, Schnelleinstellungs-Kachel und Verbindungs-Bildschirm.',
   },
   // Unterseite „Darstellung“
   theme: {

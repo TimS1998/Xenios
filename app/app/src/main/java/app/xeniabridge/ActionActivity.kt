@@ -1,6 +1,7 @@
 package app.xeniabridge
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -8,6 +9,9 @@ import kotlin.concurrent.thread
 
 /** Führt einen App-Shortcut (Ein/Ein ohne Dampf/Eco/Aus) aus, ohne die App zu öffnen. */
 class ActionActivity : Activity() {
+    /** Vor Android 13 setzt die App ihre Sprache selbst (siehe AppLanguage) */
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val mode = intent.getStringExtra("mode")

@@ -202,7 +202,7 @@ export default {
     title: 'Language',
     auto: 'Same as device ({lang})',
     hint: 'Applies to this device, including notifications and server messages. The app reloads after switching.',
-    android: 'Widgets and the connection screen follow this choice on Android 13 and later, otherwise the phone’s language.',
+    android: 'In the app it also applies to widgets, the quick settings tile and the connection screen.',
   },
   // Unterseite „Darstellung“
   theme: {

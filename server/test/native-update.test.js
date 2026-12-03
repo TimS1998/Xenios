@@ -11,7 +11,9 @@ import { readUpdate } from '../src/update.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SCRIPT = path.join(ROOT, 'native-update.sh');
-const NO_SH = spawnSync('sh', ['-c', 'command -v tar >/dev/null && command -v node >/dev/null']).status === 0 ? false : 'kein sh/tar/node vorhanden';
+// Das Skript läuft auf Linux-Servern; unter Windows (Git Bash) passen Pfade, tar und systemctl-Nachbau nicht
+const NO_SH = process.platform === 'win32' ? 'nur unter Linux/macOS'
+  : spawnSync('sh', ['-c', 'command -v tar >/dev/null && command -v node >/dev/null']).status === 0 ? false : 'kein sh/tar/node vorhanden';
 
 function setup() {
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'xenios-native-'));
