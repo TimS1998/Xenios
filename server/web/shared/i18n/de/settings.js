@@ -146,6 +146,12 @@ export default {
     maxCurrent: 'Max. Strom',
     timezoneIndex: 'Zeitzone (Index)',
     firmwareHint: 'Firmware-Updates nur über die Original-Oberfläche der Maschine.',
+    firmwareLatest: 'Neueste bei Mahlkönig: {latest}',
+    firmwareNewer: 'neuer als installiert',
+    firmwareCurrent: 'aktuell',
+    firmwareChecked: 'Geprüft: {when}',
+    firmwareNotChecked: 'Noch nicht geprüft',
+    firmwarePage: 'Mahlkönig-Seite',
   },
   // Maschine → Waage: Zielgewicht der Standardbezüge
   scale: {
@@ -473,6 +479,8 @@ export default {
     historyKeep: 'Aufzeichnen für',
     historyEvery: 'Aufzeichnen alle',
     historyEveryHint: 'So oft fragt der Server die Maschine mindestens ab, auch ausgeschaltet und ohne offene App.',
+    firmwareCheck: 'Auf neue Firmware der Maschine prüfen',
+    firmwareCheckSub: 'Sieht zweimal am Tag auf der Mahlkönig-Seite nach und meldet neue Firmware auf der Startseite (Xenia mit Brew-by-Sync).',
   },
   // System → Sicherung
   backup: {

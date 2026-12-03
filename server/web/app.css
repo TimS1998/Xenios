@@ -712,6 +712,16 @@ code.fp { font: 11px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywh
 /* Raster wie Android-Widgets: Breite in Spalten, Höhe in Zellen; alle Kacheln einer Zeile werden gleich hoch */
 .dash > .tile { background: var(--surface-container-high); border-radius: var(--radius-l); padding: 14px 16px 16px; min-width: 0; display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; }
 .dash > .tile[hidden] { display: none; }
+/* Hinweis auf neue Firmware über den Kacheln */
+.fw-note { margin: 0 auto 12px; background: var(--primary-container); color: var(--on-primary-container); border-radius: var(--radius-l); padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; animation: fw-in .3s cubic-bezier(.2, 0, 0, 1); }
+.fw-note[hidden] { display: none; }
+.fw-note .fw-icon { display: flex; padding-top: 2px; }
+.fw-note .fw-text { flex: 1 1 220px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fw-note .fw-text .muted { color: inherit; opacity: .75; }
+.fw-note .fw-actions { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+.fw-note .btn.text { color: inherit; }
+@keyframes fw-in { from { opacity: 0; transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .fw-note { animation: none; } }
 .dash > .tile > .tile-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .dash > .tile > .tile-body > .chart-box, .dash > .tile > .tile-body > div:only-child { flex: 1; }
 .dash > .empty { grid-column: 1 / -1; }

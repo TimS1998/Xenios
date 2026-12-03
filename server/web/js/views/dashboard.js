@@ -2,7 +2,7 @@
 // (Ein/Eco/Aus, Dampf, Skript stoppen) und „Sollwerte“. Am Handy (eine Spalte) sind die Kacheln so hoch wie ihr Inhalt. Auswahl, Reihenfolge, Breite und Höhe der Kacheln speichert jedes Gerät für sich (localStorage).
 // Raster wie bei Android-Widgets: Breite in Spalten (oder ganze Breite), Höhe in Zellen; Kacheln einer Zeile sind gleich hoch.
 import { h, icon, fmt, fmtInt, ago, sheet, switchEl, snackbar, promptNumber } from '../ui.js';
-import { api, store, subscribe, hasGrinder, machineOn, scriptActive, isClassic } from '../api.js';
+import { api, store, subscribe, hasGrinder, machineOn, scriptActive, isClassic, directMode } from '../api.js';
 import { isHidden, noSteamOn, setNoSteamOn, powerOnBody, onPrefs } from '../prefs.js';
 import { createGauge, ring, shotChart, barChart, targetBar, liveChart } from '../gauge.js';
 import { navigate, setTopActions, localStorageGet, localStorageSet } from '../app.js';
@@ -143,6 +143,8 @@ export function dashboardView(root) {
   let shots = [];
   let built = [];
   const grid = h('div', { class: 'dash stagger' });
+  // Hinweis auf neue Firmware der Maschine (Server prüft die Mahlkönig-Seite); ausblendbar je Version
+  const fwNote = h('div', { class: 'fw-note', role: 'status', hidden: true });
   // Spaltenzahl aus der verfügbaren Breite; Kacheln spannen über w Spalten (höchstens alle) und h Zellen
   let cols = 1;
   // Erst alle Kacheln auf 1 Zelle setzen und ihren Platzbedarf lesen (ein Layoutdurchgang, kein Zwischenbild),
@@ -228,6 +230,7 @@ export function dashboardView(root) {
     const fit = Math.floor((width + GAP) / (MIN_COL + GAP));
     const n = fit >= 4 ? 4 : fit >= 2 ? 2 : 1;
     grid.style.maxWidth = n > 1 ? `${n * MAX_COL + (n - 1) * GAP}px` : '';
+    fwNote.style.maxWidth = grid.style.maxWidth;
     if (n === cols) return false;
     cols = n;
     grid.style.setProperty('--cols', String(cols));
@@ -238,7 +241,7 @@ export function dashboardView(root) {
     if (!measureCols()) { snap(); return; }
     if (built.length && lastRects.size) relayout(null, lastRects); else { place(); snap(); }
   });
-  root.append(grid);
+  root.append(fwNote, grid);
   setTopActions(h('button', { class: 'icon-btn', 'aria-label': t('home.customize.title'), title: t('home.customize.title'), onclick: customize }, icon('tune')));
 
   let firstBuild = true;
@@ -293,9 +296,33 @@ export function dashboardView(root) {
 
   let maint = null;
   async function loadShots() {
+    loadFirmware();
     try { shots = (await api('/api/shots')).shots || []; } catch { /* nächster Versuch beim nächsten Bezug */ }
     try { maint = (await api('/api/maintenance')).backflush; } catch { maint = null; }
     update();
+  }
+
+  // Nur mit Server (der Direkt-Modus kennt die Mahlkönig-Seite nicht)
+  async function loadFirmware() {
+    if (directMode) return;
+    let f;
+    try { f = await api('/api/firmware'); } catch { return; }
+    const show = Boolean(f.enabled && f.newer && !f.dismissed && f.latest);
+    fwNote.hidden = !show;
+    if (!show) return;
+    const hide = async () => {
+      fwNote.hidden = true;
+      try { await api('/api/firmware/dismiss', { method: 'POST', body: { version: f.latest.label } }); } catch { /* bleibt bis zum nächsten Öffnen weg */ }
+    };
+    fwNote.replaceChildren(
+      h('span', { class: 'fw-icon' }, icon('download', 's20')),
+      h('div', { class: 'fw-text' },
+        h('strong', {}, t('home.firmware.title')),
+        h('div', { class: 'small' }, t('home.firmware.body', { latest: f.latest.label, esp: f.installed?.esp || '–', board: f.installed?.board || '–' })),
+        h('div', { class: 'small muted' }, t('home.firmware.how'))),
+      h('div', { class: 'fw-actions' },
+        h('a', { class: 'btn tonal', href: f.page, target: '_blank', rel: 'noopener noreferrer' }, icon('open', 's18'), t('home.firmware.open')),
+        h('button', { type: 'button', class: 'btn text', onclick: hide }, t('home.firmware.hide'))));
   }
 
   // Bildschirm anlassen (Tablet an der Wand): in der Android-App über die Brücke, im Browser per Wake Lock

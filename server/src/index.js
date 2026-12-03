@@ -11,6 +11,7 @@ import { ROOT, loadConfig, updateConfigFile, migrateSecrets, applyTimezone, secr
 import { logger, setLogLevel } from './log.js';
 import { Sessions, LoginLimiter, tokenFromRequest } from './auth.js';
 import { authRoutes, makeSetupCode } from './admin.js';
+import { FirmwareCheck } from './firmware.js';
 import { communityRoutes } from './community.js';
 import { PushService, pushTopics, pushTestMessage, normalizePrefs, generateVapidKeys } from './push.js';
 import { Machine, httpError } from './machine.js';
@@ -130,6 +131,8 @@ export function createApp(cfg, hooks = {}) {
   machine.on('event', (ev) => { if (ev.topic === 'shot' && cfg.grinder.enabled && started) grinder.kick(5000); });
   const scheduler = new Scheduler(cfg, machine, { onEvent });
   const wake = new Wake(cfg, machine, { onEvent, sessionExists: (id) => sessions.existsShort(id) });
+  // Neue Firmware auf der Mahlkönig-Seite (Hinweis auf der Startseite)
+  const firmware = new FirmwareCheck(cfg, machine, { fetchImpl: hooks.fetchImpl, version: VERSION });
   const updateViewers = () => {
     machine.setViewers(streams.size);
     grinder.setViewers(streams.size);
@@ -144,6 +147,7 @@ export function createApp(cfg, hooks = {}) {
     grinder.start();
     scheduler.start();
     wake.start();
+    firmware.start();
   }
   function stop() {
     sessions.store.flush();
@@ -154,11 +158,12 @@ export function createApp(cfg, hooks = {}) {
     scheduler.stop();
     wake.stop();
     wake.store.flush();
+    firmware.stop();
     gbs.store.flush();
     for (const s of streams) s.end();
   }
 
-  const stores = [sessions.store, machine.history, scheduler.store, wake.store, gbs.store, push.store, grinder.pinStore].filter(Boolean);
+  const stores = [sessions.store, machine.history, scheduler.store, wake.store, gbs.store, push.store, grinder.pinStore, firmware.store].filter(Boolean);
 
   function takeBackup() {
     for (const s of stores) s.flush();
@@ -274,6 +279,11 @@ export function createApp(cfg, hooks = {}) {
     return { plan: wake.report(session.id.slice(0, 12), session.device || session.ua || t('server.wake.defaultDevice'), next) };
   });
   route('DELETE', '/api/wake/devices/:id', async ({ params }) => wake.removeDevice(params.id));
+
+  // Firmware der Maschine: neueste auf der Mahlkönig-Seite, Hinweis ausblenden (je Version), jetzt prüfen
+  route('GET', '/api/firmware', async () => firmware.refreshIfStale());
+  route('POST', '/api/firmware/check', async () => firmware.check());
+  route('POST', '/api/firmware/dismiss', async ({ body }) => firmware.dismiss(body.version));
 
   // Push
   route('GET', '/api/push/key', async () => ({ enabled: push.enabled, publicKey: cfg.push.publicKey, topics: pushTopics() }));

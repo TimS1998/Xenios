@@ -442,6 +442,8 @@ export const serverPage = (part) => (root) => {
       gap(),
       updateBox,
       gap(),
+      toggle(t('settings.system.firmwareCheck'), t('settings.system.firmwareCheckSub'), 'firmware.check'),
+      gap(),
       select(t('settings.system.logLevel'), 'logLevel', [['error', t('settings.system.logError')], ['warn', t('settings.system.logWarn')], ['info', t('settings.system.logInfo')], ['debug', t('settings.system.logDebug')]]));
     if (!updateReady) { updateReady = true; startUpdatePoll(); }
     const time = card(t('settings.system.time'), 'clock',

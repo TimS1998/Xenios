@@ -368,4 +368,11 @@ export default {
     unsaved: 'Timer-Änderungen nicht gespeichert',
     pickTime: 'Uhrzeit',
   },
+  firmware: {
+    title: 'Neue Firmware für die Xenia',
+    body: 'Mahlkönig bietet {latest} an. Installiert: WLAN-Modul {esp}, Steuerplatine {board}.',
+    how: 'Aufspielen über die Original-Oberfläche der Maschine, wie auf der Seite beschrieben.',
+    open: 'Zur Mahlkönig-Seite',
+    hide: 'Ausblenden',
+  },
 };

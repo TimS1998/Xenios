@@ -111,6 +111,7 @@ export default {
     logLevel: 'Log',
     history: 'History',
     historyEvery: 'History interval',
+    firmwareCheck: 'Check for new firmware',
     trustProxy: 'Trusted proxy',
     httpPort: 'Tunnel port',
     httpHost: 'Tunnel port: address',
@@ -221,6 +222,11 @@ export default {
     noPassword: 'The app password is missing from the backup, so it was not restored',
   },
   // Suche nach Aktualisierungen (Einstellungen → Server)
+  firmware: {
+    httpStatus: 'Mahlkönig page answers HTTP {status}',
+    noAnswer: 'Mahlkönig page does not answer',
+    noLink: 'No firmware download found on the Mahlkönig page',
+  },
   update: {
     rateLimited: 'GitHub is rate-limiting',
     httpStatus: 'GitHub responded with HTTP {status}',

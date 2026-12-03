@@ -83,6 +83,9 @@ Die App spricht **nur** mit dieser API, nie direkt mit Maschine oder Mühle. All
 | GET / PUT | `/api/wake` | `{"config":{"enabled","leadMin":15,"steam":null|bool,"from":"03:00","to":"11:00","days":[0..6]},"devices":{"<id>":bool}}` | Wecker-Automatik: Einstellungen, gemeldete Handys, geplantes Einschalten |
 | POST | `/api/wake/alarm` | `{"next":<ms>|null}` | nächster Wecker dieses Geräts (Android-App, per Bearer) |
 | DELETE | `/api/wake/devices/:id` | – | Handy aus der Wecker-Liste entfernen |
+| GET | `/api/firmware` | – | Neueste Firmware laut Mahlkönig-Seite und installierte: `{enabled, page, latest:{esp,ui,board,label}, installed:{esp,board}, newer, dismissed, checkedAt, error}`; sieht nach, wenn die letzte Prüfung über 12 h her ist |
+| POST | `/api/firmware/check` | – | jetzt auf der Mahlkönig-Seite nachsehen |
+| POST | `/api/firmware/dismiss` | `{"version"}` | Hinweis für diese Version (`latest.label`) ausblenden; eine neuere erscheint wieder |
 | GET | `/api/machine/timezones` | – | `{current, list:[{index,name}]}` |
 | GET | `/api/machine/paddle` | – | `{status,pressure,supplyValve,drainValve}` |
 | POST | `/api/machine/paddle` | `{"level":0..100}` | Pumpe direkt |

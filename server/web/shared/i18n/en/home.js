@@ -368,4 +368,11 @@ export default {
     unsaved: 'Timer changes not saved',
     pickTime: 'Time',
   },
+  firmware: {
+    title: 'New firmware for the Xenia',
+    body: 'Mahlkönig offers {latest}. Installed: Wi-Fi module {esp}, control board {board}.',
+    how: 'Install it through the machine’s original interface, as described on the page.',
+    open: 'Open Mahlkönig page',
+    hide: 'Hide',
+  },
 };
