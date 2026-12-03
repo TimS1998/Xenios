@@ -161,7 +161,9 @@ export class Grinder extends Emitter {
     const alertTypes = byId('alert_types', 'alert_type_id', 'alert_type_name');
     const data = Object.fromEntries(db.rows('recipe_data').map((r) => [r.recipe_data_id, r]));
     const settings = Object.fromEntries(db.rows('settings').map((r) => [r.key, r.value]));
-    const selected = Number(settings['Grinding.SelectedRecipeIndex']) || null;
+    // Die Mühle zählt das gewählte Rezept ab 0 (0 = Platz 1), die Rezeptplätze (recipe_index) ab 1.
+    const sel = Number.parseInt(settings['Grinding.SelectedRecipeIndex'], 10);
+    const selected = sel >= 0 ? sel + 1 : null;
 
     this.state.recipes = db.rows('recipe_entries').map((e) => {
       const d = data[e.recipe_data_id] || {};

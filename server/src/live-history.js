@@ -1,0 +1,45 @@
+// Verlauf der Sensorwerte für die Kachel „Verlauf“ und das Widget „Verlauf“. Der Server fragt die Maschine ohnehin
+// regelmäßig ab, auch ohne offene App, und merkt sich dabei alle 5 s Temperaturen und Drücke, so lange wie eingestellt
+// (Einstellungen → System → Verlauf). Die Datei übersteht Neustarts; geschrieben wird höchstens alle 10 Minuten und
+// beim Beenden, das schont die SD-Karte eines Raspberry Pi.
+import { JsonStore } from './store.js';
+
+const SAVE_MS = 10 * 60e3;
+const r1 = (v, d = 1) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10 ** d) / 10 ** d);
+
+export class LiveHistory {
+  // spanMs: liefert die eingestellte Dauer; file: null = nur im Speicher
+  constructor({ spanMs = () => 10 * 60e3, everyMs = 5000, file = null } = {}) {
+    this.spanMs = spanMs;
+    this.everyMs = everyMs;
+    this.store = file ? new JsonStore(file, { samples: [] }, { compact: true }) : null;
+    const saved = this.store?.data.samples;
+    // Einträge: [t, Brühgruppe, Brühkessel, Pumpendruck, Dampfdruck]
+    this.samples = Array.isArray(saved) ? saved.filter((s) => Array.isArray(s) && s.length === 5 && Number.isFinite(s[0])) : [];
+    if (this.store) this.store.data = { samples: this.samples };
+  }
+
+  add(m, now = Date.now()) {
+    if (!m?.online) return;
+    // Uhr zurückgestellt (z. B. Raspberry Pi ohne Uhr nach dem Start): Werte „aus der Zukunft“ verwerfen
+    while (this.samples.length && this.samples[this.samples.length - 1][0] > now) this.samples.pop();
+    const last = this.samples[this.samples.length - 1];
+    if (last && now - last[0] < this.everyMs) return;
+    this.samples.push([now, r1(m.temp?.group), r1(m.temp?.boiler), r1(m.pressure?.pump), r1(m.pressure?.steam, 2)]);
+    const from = now - this.spanMs();
+    let old = 0;
+    while (old < this.samples.length && this.samples[old][0] < from) old++;
+    if (old) this.samples.splice(0, old);
+    if (this.store && !this.store.timer) this.store.save(SAVE_MS);
+  }
+
+  // Werte der letzten spanMs (Standard: die ganze eingestellte Dauer), ältester zuerst
+  list(now = Date.now(), spanMs = this.spanMs()) {
+    const from = now - spanMs;
+    return this.samples.filter((s) => s[0] >= from && s[0] <= now);
+  }
+
+  flush() {
+    this.store?.flush();
+  }
+}

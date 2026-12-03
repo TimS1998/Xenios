@@ -1062,6 +1062,15 @@ details.fold[open] > summary { border-bottom: 1px solid var(--outline-variant); 
 .dash.single > .tile > .tile-body > .gauge-fit { position: static; min-height: 0; overflow: visible; }
 .dash.single .gauge-fit > .dash-gauges { position: static; }
 .dash.single > .tile > .tile-body > .chart-fit { flex: none; height: 200px; }
+/* Verlauf: unsichtbarer Scrollbereich über dem Diagramm (Wischen, Ziehen, Umschalt+Mausrad blättern zurück);
+   overscroll-behavior: am Anfang nicht in „Zurück“ des Browsers weiterwischen */
+.chart-fit > .live-scroll { position: absolute; inset: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; cursor: grab; }
+.chart-fit > .live-scroll::-webkit-scrollbar { display: none; }
+.chart-fit > .live-scroll.dragging { cursor: grabbing; }
+.chart-fit > .live-scroll:focus-visible { outline-offset: -2px; }
+.live-spacer { height: 1px; }
+/* „Jetzt“ in der Kopfzeile: macht sie nicht höher (sonst springt das Diagramm beim Zurückblättern) */
+.tile-head .extra .tab-mini { margin: -4px 0; vertical-align: middle; }
 /* Verlauf: Reiter „Alle Werte“ unter dem Diagramm */
 .live-foot { display: flex; align-items: center; gap: 8px; }
 .live-foot .legend { flex: 1; margin-top: 4px; }

@@ -109,6 +109,7 @@ export default {
     clockSync: 'Uhr stellen',
     sessionDays: 'Anmeldedauer',
     logLevel: 'Protokoll',
+    history: 'Verlauf',
     trustProxy: 'Vertrauter Proxy',
     httpPort: 'Tunnel-Port',
     httpHost: 'Tunnel-Port: Adresse',

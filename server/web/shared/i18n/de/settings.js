@@ -34,7 +34,7 @@ export default {
     security: 'Sicherheit',
     securitySub: 'Passwort, angemeldete Geräte, HTTPS, Funktionen',
     system: 'System',
-    systemSub: 'Version und Aktualisierung, Zeitzone, Sicherung, Protokoll',
+    systemSub: 'Version und Aktualisierung, Zeitzone, Verlauf, Sicherung, Protokoll',
     logout: 'Abmelden',
     directMode: 'Direkt-Modus: Die App spricht Maschine und Mühle ohne Server im Heimnetz an. Server-Einstellungen gibt es dabei nicht.',
     version: 'Xenios {version}',
@@ -439,7 +439,7 @@ export default {
     clockSync: 'Uhr stellen',
     clockSyncSub: 'Uhrzeit und Zeitzone der Maschine setzen',
   },
-  // Unterseite „System“: Server, Protokoll, Zeit, Sicherung
+  // Unterseite „System“: Server, Protokoll, Zeit, Verlauf, Sicherung
   system: {
     uptimeDays: '{n} Tage',
     server: 'Server',
@@ -461,6 +461,9 @@ export default {
     timezone: 'Zeitzone für Zeitplan und Wecker',
     timezoneSystem: 'System ({tz})',
     serverTime: 'Serverzeit: {time}',
+    history: 'Verlauf',
+    historyHint: 'Der Server zeichnet Temperaturen und Drücke alle 5 s auf, auch wenn keine App offen ist. In der Kachel „Verlauf“ lässt sich so weit zurückblättern. Gilt für alle Geräte.',
+    historyKeep: 'Aufzeichnen für',
   },
   // System → Sicherung
   backup: {

@@ -109,6 +109,7 @@ export const FIELDS = {
     return v;
   },
   logLevel: oneOf(() => t('server.fields.logLevel'), ['debug', 'info', 'warn', 'error']),
+  'history.minutes': int(() => t('server.fields.history'), 10, 1440),
   trustProxy: oneOf(() => t('server.fields.trustProxy'), ['loopback', 'private', 'all', 'none']),
   'http.enabled': bool(() => t('server.fields.httpPort')),
   'http.host': host(() => t('server.fields.httpHost')),
@@ -294,7 +295,7 @@ export function authRoutes(route, app) {
       hooks.onTls?.();
     }
     if (keys.some((k) => LISTENER_FIELDS.includes(k))) setTimeout(() => hooks.onListeners?.(), 300).unref?.();
-    if (has(/^(features|grinder|machine)\./)) app.broadcastServer();
+    if (has(/^(features|grinder|machine|history)\./)) app.broadcastServer();
     log.info(`Einstellungen geändert: ${keys.map((k) => (SECRET_FIELDS.includes(k) ? `${k}=***` : k)).join(', ')}`);
     return keys;
   }

@@ -6,7 +6,7 @@ export default {
     control: { title: 'Schalter', note: 'Ein, Eco, Aus und Dampf direkt bedienen' },
     status: { title: 'Status' },
     gauges: { title: 'Instrumente', note: 'Druck, Brühgruppe, Brühkessel, Dampf' },
-    live: { title: 'Verlauf (10 min)' },
+    live: { title: 'Verlauf', note: '10 Minuten sichtbar, zurückblättern durch Wischen' },
     lastShot: { title: 'Letzter Bezug' },
     week: { title: 'Bezüge pro Tag' },
     shotTimes: { title: 'Bezugszeiten' },
@@ -156,9 +156,11 @@ export default {
     none: 'Noch keine Bezüge mit Zeit',
     avg: 'Ø {v} s',
   },
-  // Kachel „Verlauf (10 min)“: Legende (live.js) und aufklappbare Werte
+  // Kachel „Verlauf“: Legende (live.js), Zurückblättern und aufklappbare Werte
   live: {
     series: { bg: 'Brühgruppe', bb: 'Brühkessel', pu: 'Pumpendruck', sb: 'Dampfdruck' },
+    scroll: 'Verlauf zurückblättern (Pfeiltasten)',
+    now: 'Jetzt',
     showAll: 'Alle Werte',
     hideAll: 'Werte ausblenden',
     group: 'Brühgruppe',

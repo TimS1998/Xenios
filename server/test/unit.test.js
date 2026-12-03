@@ -12,6 +12,7 @@ import { parseScript, buildScript, isScriptNameValid, clockToIso, timerToMinutes
 import { openSqlite } from '../src/sqlite-read.js';
 import { createSelfSignedCert } from '../src/tls.js';
 import { unzip } from '../src/grinder.js';
+import { Grinder } from '../web/shared/grinder-core.js';
 import { makeZip, packBackup, readBackup } from '../src/backup.js';
 import { JsonStore } from '../src/store.js';
 import { compareVersions, helperAlive, requestUpdate, readUpdate, resetLatestCache, fetchLatest } from '../src/update.js';
@@ -127,6 +128,23 @@ test('SQLite-Leser liest die Mühlen-Datenbank vollständig', () => {
   assert.ok(db.rows('recipe_entries')[1].recipe_gbs_data instanceof Uint8Array);
   assert.equal(grinds.filter((g) => g.grind_debug_data && g.grind_debug_data.length === 2000).length > 0, true); // Überlaufseiten
   assert.throws(() => openSqlite(Buffer.from('kein sqlite')));
+});
+
+test('Mühle: gewähltes Rezept zählt ab 0, Rezeptplätze ab 1', () => {
+  const fixture = fs.readFileSync(path.join(HERE, '../mock/fixtures/grinder-mock.db'));
+  const key = Buffer.from('Grinding.SelectedRecipeIndex');
+  const at = fixture.indexOf(key) + key.length; // Wert direkt hinter dem Schlüssel: Text mit einem Zeichen
+  const selectedWith = (raw) => {
+    const db = Buffer.from(fixture);
+    if (raw !== undefined) db[at] = raw.charCodeAt(0);
+    const g = new Grinder({ grinder: {} });
+    g._applyDatabase(db);
+    return { marked: g.state.recipes.filter((r) => r.selected).map((r) => r.index), setting: g.state.settings.selectedRecipe };
+  };
+  assert.deepEqual(selectedWith(), { marked: [2], setting: 2 }); // Simulation wie die echte Mühle: '1' = Platz 2
+  assert.deepEqual(selectedWith('0'), { marked: [1], setting: 1 });
+  assert.deepEqual(selectedWith('2'), { marked: [3], setting: 3 }); // Fall aus der Meldung: an der Mühle Rezept 3 gewählt
+  assert.deepEqual(selectedWith('x'), { marked: [], setting: null });
 });
 
 test('ZIP lesen (wie im Browser: DecompressionStream)', async () => {

@@ -5,26 +5,8 @@ import { tRaw } from '../web/shared/i18n.js';
 
 const r1 = (v, d = 1) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10 ** d) / 10 ** d);
 
-// Verlauf der letzten 10 Minuten (alle 5 s ein Wert), wie die Kachel „Verlauf“
-export class LiveHistory {
-  constructor({ spanMs = 10 * 60e3, everyMs = 5000 } = {}) {
-    this.spanMs = spanMs;
-    this.everyMs = everyMs;
-    this.samples = [];
-  }
-
-  add(m, now = Date.now()) {
-    if (!m?.online) return;
-    const last = this.samples[this.samples.length - 1];
-    if (last && now - last.t < this.everyMs) return;
-    this.samples.push({ t: now, bg: r1(m.temp?.group), bb: r1(m.temp?.boiler), pu: r1(m.pressure?.pump), sb: r1(m.pressure?.steam, 2) });
-    while (this.samples.length && now - this.samples[0].t > this.spanMs) this.samples.shift();
-  }
-
-  list(now = Date.now()) {
-    return this.samples.filter((s) => now - s.t <= this.spanMs);
-  }
-}
+// Das Widget „Verlauf“ zeigt die letzten 10 Minuten (die Aufzeichnung kann länger sein, siehe live-history.js)
+const WIDGET_HISTORY_MS = 10 * 60e3;
 
 // Kurve auf höchstens n Punkte ausdünnen (Zeit, Druck, Gewicht)
 function thin(curve, n = 90) {
@@ -77,6 +59,6 @@ export function widgetExtras({ m, shots = [], maintenance = null, history = null
     const b = maintenance.backflush;
     out.care = { due: Boolean(b.due), daysSince: b.daysSince, intervalDays: b.intervalDays, lastAt: b.lastAt };
   }
-  if (history) out.history = history.list(now).map((s) => [Math.round((s.t - now) / 1000), s.bg, s.bb, s.pu, s.sb]);
+  if (history) out.history = history.list(now, WIDGET_HISTORY_MS).map(([at, ...v]) => [Math.round((at - now) / 1000), ...v]);
   return out;
 }

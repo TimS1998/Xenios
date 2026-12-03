@@ -27,8 +27,10 @@ function readStore(file) {
 }
 
 export class JsonStore {
-  constructor(file, initial) {
+  // compact: ohne Einrückung schreiben (große Zahlenreihen, z. B. der Verlauf)
+  constructor(file, initial, { compact = false } = {}) {
     this.file = file;
+    this.compact = compact;
     this.timer = null;
     this.data = readStore(file) ?? (typeof initial === 'function' ? initial() : structuredClone(initial));
   }
@@ -53,7 +55,7 @@ export class JsonStore {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     const tmp = this.file + '.tmp';
     // flush: Inhalt liegt vor dem Umbenennen auf der Platte, ein Stromausfall hinterlässt keine leere Datei
-    fs.writeFileSync(tmp, JSON.stringify(this.data, null, 1), { mode: 0o600, flush: true });
+    fs.writeFileSync(tmp, JSON.stringify(this.data, null, this.compact ? 0 : 1), { mode: 0o600, flush: true });
     fs.renameSync(tmp, this.file);
   }
 

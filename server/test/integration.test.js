@@ -233,6 +233,7 @@ test('Mühle: Login, Statistik, Downloads; DB-Download standardmäßig gesperrt'
   assert.equal(g.info.typeName, 'E64 WS');
   assert.equal(g.stats.totalGrinds, 180);
   assert.equal(g.recipes.filter((r) => r.active).length, 2);
+  assert.deepEqual(g.recipes.filter((r) => r.selected).map((r) => r.index), [2], 'gewählt ist Platz 2 (SelectedRecipeIndex 1)');
   assert.equal(g.settings.coffeeMachine.manufacturer, 'Xenia');
   assert.ok(!JSON.stringify(g).includes('mock-secret-not-real'), 'WLAN-Passwort der Mühle darf nie herausgegeben werden');
   let r = await fetch(base + '/api/grinder/grinds.csv', { headers: { Cookie: cookie } });
@@ -439,6 +440,25 @@ test('Android-App: Geräte-Token, Bearer-Zugriff, Widget-Zustand', async () => {
   r = await call('GET', '/api/sessions');
   assert.ok(r.json.sessions.some((s) => s.ua === 'Android-App: Pixel 8'));
   r = await call('GET', '/api/widget', undefined, { auth: false, headers: { Authorization: 'Bearer ungueltig' } });
+  assert.equal(r.status, 401);
+});
+
+test('Verlauf: Server zeichnet ohne offene App auf, Dauer einstellbar', async () => {
+  let r = await call('GET', '/api/history');
+  assert.equal(r.status, 200);
+  assert.equal(r.json.minutes, 60);
+  assert.ok(r.json.samples.length >= 1, 'mindestens ein Wert seit dem Start');
+  assert.ok(r.json.samples.every((s) => s.length === 5 && s[0] <= 0));
+  r = await call('GET', '/api/history?s=0');
+  assert.equal(r.status, 200);
+  r = await call('PUT', '/api/admin/config', { changes: { 'history.minutes': 5 } });
+  assert.equal(r.status, 400);
+  r = await call('PUT', '/api/admin/config', { changes: { 'history.minutes': 1440 } });
+  assert.equal(r.status, 200);
+  assert.equal((await call('GET', '/api/state')).json.server.history.minutes, 1440);
+  assert.equal((await call('GET', '/api/history')).json.minutes, 1440);
+  await call('PUT', '/api/admin/config', { changes: { 'history.minutes': 60 } });
+  r = await call('GET', '/api/history', undefined, { auth: false });
   assert.equal(r.status, 401);
 });
 

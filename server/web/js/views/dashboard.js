@@ -6,7 +6,7 @@ import { api, store, subscribe, hasGrinder, machineOn, scriptActive, isClassic }
 import { isHidden, noSteamOn, setNoSteamOn, powerOnBody, onPrefs } from '../prefs.js';
 import { createGauge, ring, shotChart, barChart, targetBar, liveChart } from '../gauge.js';
 import { navigate, setTopActions, localStorageGet, localStorageSet } from '../app.js';
-import { liveHistory, SERIES } from '../live.js';
+import { liveHistory, SERIES, WINDOW_MS, onHistory } from '../live.js';
 import { TYPE_DE, TRIGGER_DE } from './grinder.js';
 import { ALERT_TEXT } from '../../shared/grinder-core.js';
 import { shotMetrics, scriptDuration, brewSeconds, liveTimes } from '../../shared/shot-analysis.js';
@@ -21,7 +21,7 @@ const TILES = {
   control: { get title() { return t('home.tiles.control.title'); }, icon: 'toggleTile', w: 2, h: 1, get note() { return t('home.tiles.control.note'); }, build: controlTile },
   status: { get title() { return t('home.tiles.status.title'); }, icon: 'power', w: 2, h: 1, build: statusTile },
   gauges: { get title() { return t('home.tiles.gauges.title'); }, icon: 'thermo', w: 0, h: 2, get note() { return t('home.tiles.gauges.note'); }, build: gaugesTile },
-  live: { get title() { return t('home.tiles.live.title'); }, icon: 'history', w: 0, h: 2, build: liveTile },
+  live: { get title() { return t('home.tiles.live.title'); }, icon: 'history', w: 0, h: 2, get note() { return t('home.tiles.live.note'); }, build: liveTile },
   lastShot: { get title() { return t('home.tiles.lastShot.title'); }, icon: 'coffeeLine', w: 2, h: 2, build: lastShotTile, link: '/bezuege' },
   week: { get title() { return t('home.tiles.week.title'); }, icon: 'calendarBars', w: 1, h: 1, build: weekTile, link: '/bezuege' },
   shotTimes: { get title() { return t('home.tiles.shotTimes.title'); }, icon: 'timer', w: 1, h: 1, build: shotTimesTile, link: '/bezuege' },
@@ -413,6 +413,7 @@ export function dashboardView(root) {
   // Uhrzeit-Angaben („vor 3 min“) und das Ausblenden des fertigen Bezugs auch ohne neue Daten
   const tick = setInterval(update, 5000);
   const unPrefs = onPrefs((k) => { if (k === 'hiddenComponents') build(); else update(); });
+  const unHistory = onHistory(update); // Verlauf vom Server nachgeladen (nach dem Öffnen oder Zurückkommen)
 
   build();
   sizes.observe(root); // Breite des Inhaltsbereichs (das Raster selbst ist ggf. schmaler)
@@ -423,6 +424,7 @@ export function dashboardView(root) {
     sizes.disconnect();
     un();
     unPrefs();
+    unHistory();
     clearInterval(tick);
     document.removeEventListener('visibilitychange', onVisibility);
     document.removeEventListener('visibilitychange', onVisible);
@@ -871,9 +873,81 @@ function grinderTile() {
   };
 }
 
-// Verlauf der letzten 10 Minuten; darunter lassen sich alle Sensorwerte aufklappen (die Kachel wächst dann mit)
+// Verlauf: 10 Minuten sichtbar; zurückblättern bis zum Anfang der Aufzeichnung durch Wischen, Ziehen mit der Maus,
+// Umschalt+Mausrad oder Pfeiltasten, „Jetzt“ springt zurück. Darunter lassen sich alle Sensorwerte aufklappen (die
+// Kachel wächst dann mit).
 function liveTile({ wide, h: rows, relayout }) {
-  const box = h('div', { class: 'chart-fit' }); // füllt die Kachel; Höhe kommt aus der gewählten Zellenzahl
+  // Über dem Diagramm liegt ein unsichtbarer, waagrecht scrollender Bereich: so weit wie die Aufzeichnung, je
+  // Kachelbreite 10 Minuten. Die Scrollposition bestimmt den Ausschnitt; ganz rechts folgt er der Zeit.
+  const spacer = h('div', { class: 'live-spacer' });
+  const scroller = h('div', { class: 'live-scroll', tabindex: '0', 'aria-label': t('home.live.scroll') }, spacer);
+  const box = h('div', { class: 'chart-fit' }, scroller); // füllt die Kachel; Höhe kommt aus der gewählten Zellenzahl
+  let svg = null;
+  let end = null; // Ende des Ausschnitts (ms); null = jetzt
+  let laid = null; // Lage beim letzten Zeichnen (left, px)
+  let userAt = 0; // letzte Scrollbewegung: solange nicht dazwischen springen
+  let frame = 0;
+  const nowBtn = h('button', { class: 'tab-mini', type: 'button', hidden: true, onclick: (e) => { e.stopPropagation(); end = null; draw(); } },
+    icon('right', 's18'), h('span', {}, t('home.live.now')));
+  // Lage des Ausschnitts: left = Beginn der Aufzeichnung (höchstens die eingestellte Dauer), px je ms, max = ganz rechts
+  const geometry = () => {
+    const w = scroller.clientWidth;
+    if (w < 10) return null;
+    const now = Date.now();
+    const left = Math.min(now - WINDOW_MS, liveHistory[0]?.t ?? now);
+    const px = w / WINDOW_MS;
+    return { now, left, px, max: Math.round((now - WINDOW_MS - left) * px) };
+  };
+  function draw() {
+    const g = geometry();
+    if (g) {
+      spacer.style.width = `${g.max + scroller.clientWidth}px`;
+      if (end !== null && end >= g.now) end = null;
+      if (end !== null) end = Math.max(end, g.left + WINDOW_MS); // Anfang ist inzwischen herausgefallen
+      // Scrollposition nur nachführen, wenn sie dem Ausschnitt nicht mehr entspricht: live (rechter Rand wächst) oder
+      // Anfang bzw. Breite geändert. Sonst nie dazwischenfunken, die Position gehört dem Wischen.
+      const moved = !laid || laid.left !== g.left || laid.px !== g.px;
+      if (end === null || (moved && Date.now() - userAt > 400)) {
+        const want = end === null ? g.max : Math.round((end - WINDOW_MS - g.left) * g.px);
+        if (Math.abs(scroller.scrollLeft - want) > 1) scroller.scrollLeft = want;
+      }
+      laid = { left: g.left, px: g.px };
+    }
+    // Diagramm im Seitenverhältnis der Kachel zeichnen (Faktor 0,6 → Schrift und Linien etwa 1,7-fach), damit
+    // es die Fläche füllt, ohne die Beschriftung zu verkleinern
+    const bw = box.clientWidth, bh = box.clientHeight;
+    const size = bw > 50 && bh > 30 ? { width: Math.round(bw * 0.6), height: Math.round(bh * 0.6) } : { width: wide ? 640 : 320, height: (wide ? 200 : 150) + extraH(rows) };
+    const next = liveChart(liveHistory, SERIES, { ...size, spanMs: WINDOW_MS, end: end ?? Date.now(), live: end === null });
+    if (svg) svg.replaceWith(next); else box.prepend(next);
+    svg = next;
+    nowBtn.hidden = end === null;
+  }
+  scroller.addEventListener('scroll', () => {
+    userAt = Date.now();
+    const g = geometry();
+    if (!g) return;
+    const was = end;
+    end = scroller.scrollLeft >= g.max - 2 ? null : g.left + WINDOW_MS + scroller.scrollLeft / g.px;
+    if ((was !== null || end !== null) && !frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
+  }, { passive: true });
+  // Maus: Ziehen verschiebt (Touch und Trackpad scrollen von selbst)
+  scroller.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    const x0 = e.clientX;
+    const s0 = scroller.scrollLeft;
+    scroller.setPointerCapture(e.pointerId);
+    scroller.classList.add('dragging');
+    const move = (ev) => { scroller.scrollLeft = s0 - (ev.clientX - x0); };
+    const stop = () => {
+      scroller.classList.remove('dragging');
+      scroller.removeEventListener('pointermove', move);
+      scroller.removeEventListener('pointerup', stop);
+      scroller.removeEventListener('pointercancel', stop);
+    };
+    scroller.addEventListener('pointermove', move);
+    scroller.addEventListener('pointerup', stop);
+    scroller.addEventListener('pointercancel', stop);
+  });
   const legend = h('div', { class: 'legend muted small' }, SERIES.map((s) => [h('span', { class: `sw ${s.cls}` }), s.label]));
   const values = h('dl', { class: 'kv live-values', hidden: true, 'data-noanim': '' }); // eigene Animation (siehe unten)
   const toggle = h('button', { class: 'tab-mini', type: 'button', 'aria-expanded': 'false', onclick: (e) => {
@@ -905,13 +979,9 @@ function liveTile({ wide, h: rows, relayout }) {
   return {
     body: [box, h('div', { class: 'live-foot' }, legend, toggle), values],
     update({ m }) {
-      // Diagramm im Seitenverhältnis der Kachel zeichnen (Faktor 0,6 → Schrift und Linien etwa 1,7-fach), damit
-      // es die Fläche füllt, ohne die Beschriftung zu verkleinern
-      const bw = box.clientWidth, bh = box.clientHeight;
-      const size = bw > 50 && bh > 30 ? { width: Math.round(bw * 0.6), height: Math.round(bh * 0.6) } : { width: wide ? 640 : 320, height: (wide ? 200 : 150) + extraH(rows) };
-      box.replaceChildren(liveChart(liveHistory, SERIES, { ...size, spanMs: 10 * 60e3 }));
+      draw();
       if (!values.hidden) fill(m);
-      return {};
+      return { extra: nowBtn }; // „Jetzt“ rechts in der Kopfzeile, nur beim Zurückblättern sichtbar
     },
   };
   function fill(m) {
