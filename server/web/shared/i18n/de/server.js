@@ -32,6 +32,7 @@ export default {
       fault: 'Störung',
       offline: 'Maschine/Mühle nicht erreichbar',
       grinder: 'Mühle',
+      care: 'Pflege fällig',
     },
     notConfigured: 'Push ist nicht eingerichtet',
     noSubscription: 'Dieses Gerät hat keine Benachrichtigungen abonniert',

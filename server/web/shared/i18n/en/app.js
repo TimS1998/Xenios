@@ -239,8 +239,8 @@ export default {
     grinderSub: 'Grinder tab, grinder tiles, grinds on the home page',
     scaleTitle: 'Scale',
     scaleSub: 'Weight and shot weights from the internal scale',
-    careTitle: 'Maintenance (backflush)',
-    careSub: 'Backflush reminder and maintenance tile',
+    careTitle: 'Maintenance',
+    careSub: 'Reminders for backflush, descaling & co. and maintenance tile',
   },
   // Direkt-Modus (ohne Server): Meldungen des Backends in der App (js/direct/backend.js)
   direct: {

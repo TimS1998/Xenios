@@ -191,11 +191,8 @@ export default {
   },
   // Kachel „Pflege“ (Backflush)
   care: {
-    due: 'Backflush due',
-    ok: 'Backflush OK',
-    since: '{shots} shots since the last one · every {days} days',
-    never: 'Never logged',
     dueBadge: 'due',
+    dueBadgeN: '{n} due',
   },
   // Diagramme und Anzeigen (gauge.js): Beschriftungen für Screenreader
   charts: {

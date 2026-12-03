@@ -129,6 +129,13 @@ export function createApp(cfg, hooks = {}) {
   // und nach einem Bezug die Mühle bald neu einlesen, damit der Mahlvorgang davor schon bekannt ist
   grinder.on('state', () => machine.linkGrinds(grinder.state.grinds));
   machine.on('event', (ev) => { if (ev.topic === 'shot' && cfg.grinder.enabled && started) grinder.kick(5000); });
+  // Fällige Pflege melden: stündlich und nach jedem Bezug, aber nicht nachts (8 bis 21 Uhr Ortszeit)
+  const checkCare = () => {
+    const hour = new Date().getHours();
+    if (hour >= 8 && hour < 21) try { machine.notifyCareDue(); } catch (e) { log.warn(`Pflege: ${e.message}`); }
+  };
+  let careTimer = null;
+  machine.on('event', (ev) => { if (ev.topic === 'shot' && started) setTimeout(checkCare, 2000).unref?.(); });
   const scheduler = new Scheduler(cfg, machine, { onEvent });
   const wake = new Wake(cfg, machine, { onEvent, sessionExists: (id) => sessions.existsShort(id) });
   // Neue Firmware auf der Mahlkönig-Seite (Hinweis auf der Startseite)
@@ -148,6 +155,9 @@ export function createApp(cfg, hooks = {}) {
     scheduler.start();
     wake.start();
     firmware.start();
+    careTimer = setInterval(checkCare, 3600e3);
+    careTimer.unref?.();
+    setTimeout(checkCare, 30e3).unref?.();
   }
   function stop() {
     sessions.store.flush();
@@ -159,6 +169,7 @@ export function createApp(cfg, hooks = {}) {
     wake.stop();
     wake.store.flush();
     firmware.stop();
+    clearInterval(careTimer);
     gbs.store.flush();
     for (const s of streams) s.end();
   }

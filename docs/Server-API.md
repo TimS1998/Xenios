@@ -55,8 +55,9 @@ Die App spricht **nur** mit dieser API, nie direkt mit Maschine oder Mühle. All
 | GET | `/api/community/shots?profile=&roaster=&bean=&min=0..100&page=` | – | Suche in der visualizer.coffee-Community (nur Server): `{items:[{id,title,user,bean,roast,dose,yield,ratio,time,enjoyment}], page, more}` |
 | GET | `/api/community/shots/:id` | – | ein Community-Bezug als Xenia-Skript: `{name, steps, curve, target, info}`; `steps` sind Druckstufen aus dem gemessenen Verlauf, zum Speichern über `POST /api/machine/scripts` |
 | GET / PUT | `/api/gbs` | `{"scriptId":10..199|null,"extend":bool}` | Grind-by-Sync-Vermittler (nur Server): Profil für den Drehknopf der Mühle (`null` = Original-Skript 9), Halten bis zum Zielgewicht. Antwort `{enabled,port,grinderIp,scriptId,extend,helperId,helperName,lastGrind:{weight,filter,at},lastContact,lastStart:{at,swapped,title,weight,ok},lastError,refused:{ip,at}}` |
-| GET / PUT | `/api/maintenance` | `{"intervalDays":1..60}` | Backflush-Erinnerung: `{backflush:{lastAt,daysSince,shotsSince,intervalDays,due}}` |
+| GET / PUT | `/api/maintenance` | `{"intervalDays":1..60}`, `{"cycles":1..20}` oder `{"tasks":[{id, on, every, unit, name?}]}` (unit `days` oder `shots`) | Pflege: `{backflush:{lastAt,daysSince,shotsSince,intervalDays,cycles,due}, tasks:[{id,name,custom,on,every,unit,lastAt,daysSince,shotsSince,left,progress,due}]}`. Eingebaut: `backflush`, `descale`, `gasket`, `screen` (bleiben immer, nur an/aus); eigene mit `name` (1–40 Zeichen, höchstens 10), fehlende eigene werden gelöscht. Intervall 1–730 Tage oder 5–2000 Bezüge |
 | POST | `/api/maintenance/backflush` | – | Backflush als erledigt eintragen |
+| POST | `/api/maintenance/:id/done` | – | Pflege-Aufgabe als erledigt eintragen |
 | POST | `/api/maintenance/backflush/run` | – | Backflush mit Blindsieb über die direkte Pumpensteuerung starten (10 Runden: Druck aufbauen, halten, entlasten); trägt ihn danach als erledigt ein. 409, wenn die Maschine nicht bereit ist oder er schon läuft |
 | POST | `/api/maintenance/backflush/stop` | – | laufenden Backflush abbrechen (Pumpe aus, entlasten) |
 | GET | `/api/shots.csv` | – | Protokoll als CSV (Excel, Semikolon), ohne Bezüge unter der Mindestdauer |
@@ -98,7 +99,7 @@ Die App spricht **nur** mit dieser API, nie direkt mit Maschine oder Mühle. All
 | GET | `/api/grinder/logs.zip` | – | Original-Log-ZIP |
 | GET | `/api/grinder/database` | – | nur wenn `grinder.allowDatabaseDownload = true` |
 | GET | `/api/push/key` | – | VAPID-Schlüssel und Themen |
-| POST | `/api/push/subscribe` | `{"subscription", "prefs":{heated,shot,steam,tank,power,fault,offline,grinder}}` | Push anmelden/ändern |
+| POST | `/api/push/subscribe` | `{"subscription", "prefs":{heated,shot,steam,tank,power,fault,offline,grinder,care}}` | Push anmelden/ändern |
 | POST | `/api/push/prefs` | `{"endpoint"}` | Einstellungen dieses Geräts |
 | POST | `/api/push/lang` | `{"endpoint"}` | Benachrichtigungen dieses Geräts in der Sprache der Anfrage |
 | POST | `/api/push/unsubscribe` | `{"endpoint"}` | abmelden |

@@ -32,6 +32,7 @@ export default {
       fault: 'Fault',
       offline: 'Machine/grinder unreachable',
       grinder: 'Grinder',
+      care: 'Maintenance due',
     },
     notConfigured: 'Push is not set up',
     noSubscription: 'This device has not subscribed to notifications',

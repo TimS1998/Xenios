@@ -8,6 +8,7 @@ import { createGauge, ring, shotChart, barChart, targetBar, liveChart } from '..
 import { navigate, setTopActions, localStorageGet, localStorageSet } from '../app.js';
 import { liveHistory, SERIES, WINDOW_MS, onHistory } from '../live.js';
 import { TYPE_DE, TRIGGER_DE } from './grinder.js';
+import { careLeft } from './shots.js';
 import { ALERT_TEXT } from '../../shared/grinder-core.js';
 import { shotMetrics, scriptDuration, brewSeconds, liveTimes } from '../../shared/shot-analysis.js';
 import { t, locale } from '../../shared/i18n.js';
@@ -298,7 +299,7 @@ export function dashboardView(root) {
   async function loadShots() {
     loadFirmware();
     try { shots = (await api('/api/shots')).shots || []; } catch { /* nächster Versuch beim nächsten Bezug */ }
-    try { maint = (await api('/api/maintenance')).backflush; } catch { maint = null; }
+    try { maint = await api('/api/maintenance'); } catch { maint = null; }
     update();
   }
 
@@ -1097,19 +1098,21 @@ function targetsTile() {
 }
 
 // Pflege: Tage seit dem letzten Backflush als Ring (voll = fällig)
+// Pflege: eingeschaltete Aufgaben, die dringendste zuerst, mit Balken bis zur Fälligkeit
 function careTile() {
-  const box = h('div', {});
+  const box = h('div', { class: 'care-list' });
   return {
     body: box,
-    update({ maint: b }) {
-      if (!b) return { hidden: true };
-      const pct = b.daysSince === null ? 1 : Math.min(1, b.daysSince / b.intervalDays);
-      box.replaceChildren(h('div', { class: `care-row ${b.due ? 'due' : ''}` },
-        ring(pct, b.daysSince === null ? '–' : `${b.daysSince} d`),
-        h('div', {},
-          h('div', { class: 'label' }, b.due ? t('home.care.due') : t('home.care.ok')),
-          h('div', { class: 'muted small' }, b.lastAt ? t('home.care.since', { shots: fmtInt(b.shotsSince), days: b.intervalDays }) : t('home.care.never')))));
-      return { extra: b.due ? h('span', { class: 'badge warn' }, t('home.care.dueBadge')) : '' };
+    update({ maint }) {
+      const tasks = (maint?.tasks || []).filter((x) => x.on);
+      if (!tasks.length) return { hidden: true };
+      tasks.sort((a, b) => Number(b.due) - Number(a.due) || b.progress - a.progress);
+      box.replaceChildren(...tasks.map((x) => h('div', { class: `care-line${x.due ? ' due' : ''}` },
+        h('span', { class: 'bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${Math.round(x.progress * 100)}%` } })),
+        h('span', { class: 'name' }, x.name),
+        h('span', { class: 'when small' }, careLeft(x)))));
+      const due = tasks.filter((x) => x.due).length;
+      return { extra: due ? h('span', { class: 'badge warn' }, due > 1 ? t('home.care.dueBadgeN', { n: due }) : t('home.care.dueBadge')) : '' };
     },
   };
 }

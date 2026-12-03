@@ -55,10 +55,16 @@ export class FirmwareCheck {
     return { esp: ok(i.esp), board: ok(i.firmware) };
   }
 
-  /** Gerade eingeschaltet oder lange nicht geprüft: im Hintergrund nachsehen (beim Abruf des Stands) */
-  refreshIfStale(now = Date.now()) {
+  /**
+   * Gerade eingeschaltet oder lange nicht geprüft: beim Abruf des Stands nachsehen. Noch nie geprüft: auf das Ergebnis
+   * warten (sonst fehlt der Hinweis beim ersten Öffnen), sonst im Hintergrund.
+   */
+  async refreshIfStale(now = Date.now()) {
     const at = Date.parse(this.store.data.checkedAt || '') || 0;
-    if (this.enabled && !this.running && now - at > CHECK_EVERY_MS) this.check().catch(() => {});
+    if (!this.enabled || now - at <= CHECK_EVERY_MS) return this.status();
+    const run = this.running || this.check();
+    if (!at) return run.catch(() => this.status());
+    run.catch(() => {});
     return this.status();
   }
 
