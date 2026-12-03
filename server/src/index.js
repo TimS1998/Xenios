@@ -22,7 +22,8 @@ import { JsonStore } from './store.js';
 import { securityHeaders, sendJson, readJson, readBuffer, makeStatic } from './http-util.js';
 import { packBackup, applyBackupFiles, refreshLiveConfig, BACKUP_MAX } from './backup.js';
 import { ensureCert, certFingerprint } from './tls.js';
-import { LiveHistory, widgetExtras } from './widget.js';
+import { widgetExtras } from './widget.js';
+import { LiveHistory } from './live-history.js';
 
 const log = logger('server');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -83,8 +84,8 @@ export function createApp(cfg, hooks = {}) {
     for (const s of streams) send(s, event, data);
   }
   let lastMachineJson = '';
-  // Verlauf der letzten 10 Minuten für das Widget „Verlauf“ (der Server fragt die Maschine ohnehin ab)
-  const liveHistory = new LiveHistory();
+  // Verlauf der Sensorwerte für Kachel und Widget „Verlauf“ (der Server fragt die Maschine ohnehin ab)
+  const liveHistory = new LiveHistory({ spanMs: () => cfg.history.minutes * 60e3, file: path.join(cfg.dataDir, 'live-history.json') });
   machine.on('state', () => {
     const snap = machine.snapshot();
     liveHistory.add(snap);
@@ -127,6 +128,7 @@ export function createApp(cfg, hooks = {}) {
   function stop() {
     sessions.store.flush();
     machine.history.flush();
+    liveHistory.flush();
     machine.stop();
     grinder.stop();
     scheduler.stop();
@@ -177,6 +179,7 @@ export function createApp(cfg, hooks = {}) {
     push: { enabled: push.enabled, publicKey: cfg.push.publicKey, topics: PUSH_TOPICS },
     machine: { api: cfg.machine.api === 'classic' ? 'classic' : 'bbs', look: lookState(cfg.machine.look) },
     grinder: { enabled: cfg.grinder.enabled, databaseDownload: Boolean(cfg.grinder.allowDatabaseDownload) },
+    history: { minutes: cfg.history.minutes },
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
 
@@ -209,6 +212,14 @@ export function createApp(cfg, hooks = {}) {
       // Für den Notbetrieb der App, falls der Server ausfällt: dann spricht sie die Maschine direkt im Heimnetz an
       machine: directMachine(),
     };
+  });
+  // Verlauf für die Kachel: Werte der letzten s Sekunden (Standard: alles), Zeit relativ zu jetzt wie im Widget,
+  // damit eine abweichende Uhr des Handys nichts verschiebt
+  route('GET', '/api/history', async ({ query }) => {
+    const now = Date.now();
+    const s = Number(query?.get('s'));
+    const samples = liveHistory.list(now, s > 0 ? s * 1000 : undefined);
+    return { minutes: cfg.history.minutes, everyS: liveHistory.everyMs / 1000, samples: samples.map(([t, ...v]) => [Math.round((t - now) / 1000), ...v]) };
   });
   function directMachine() {
     let host = '';

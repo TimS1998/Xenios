@@ -442,6 +442,25 @@ test('Android-App: Geräte-Token, Bearer-Zugriff, Widget-Zustand', async () => {
   assert.equal(r.status, 401);
 });
 
+test('Verlauf: Server zeichnet ohne offene App auf, Dauer einstellbar', async () => {
+  let r = await call('GET', '/api/history');
+  assert.equal(r.status, 200);
+  assert.equal(r.json.minutes, 60);
+  assert.ok(r.json.samples.length >= 1, 'mindestens ein Wert seit dem Start');
+  assert.ok(r.json.samples.every((s) => s.length === 5 && s[0] <= 0));
+  r = await call('GET', '/api/history?s=0');
+  assert.equal(r.status, 200);
+  r = await call('PUT', '/api/admin/config', { changes: { 'history.minutes': 5 } });
+  assert.equal(r.status, 400);
+  r = await call('PUT', '/api/admin/config', { changes: { 'history.minutes': 1440 } });
+  assert.equal(r.status, 200);
+  assert.equal((await call('GET', '/api/state')).json.server.history.minutes, 1440);
+  assert.equal((await call('GET', '/api/history')).json.minutes, 1440);
+  await call('PUT', '/api/admin/config', { changes: { 'history.minutes': 60 } });
+  r = await call('GET', '/api/history', undefined, { auth: false });
+  assert.equal(r.status, 401);
+});
+
 test('Keine gefährlichen Aufrufe an die Geräte', () => {
   assert.equal(xenia.state.dangerous || 0, 0);
   assert.equal(grinder.state.dangerous, 0);

@@ -59,6 +59,7 @@ Die App spricht **nur** mit dieser API, nie direkt mit Maschine oder Mühle. All
 | POST | `/api/maintenance/backflush/run` | – | Backflush mit Blindsieb über die direkte Pumpensteuerung starten (10 Runden: Druck aufbauen, halten, entlasten); trägt ihn danach als erledigt ein. 409, wenn die Maschine nicht bereit ist oder er schon läuft |
 | POST | `/api/maintenance/backflush/stop` | – | laufenden Backflush abbrechen (Pumpe aus, entlasten) |
 | GET | `/api/shots.csv` | – | Protokoll als CSV (Excel, Semikolon), ohne Bezüge unter der Mindestdauer |
+| GET | `/api/history?s=` | – | Verlauf der Sensorwerte (alle 5 s, auch ohne offene App) für die Kachel „Verlauf“: `{minutes, everyS, samples:[[sek, brühgruppe, brühkessel, pumpe, dampf]]}`; `sek` relativ zu jetzt (negativ), `s` begrenzt auf die letzten s Sekunden (Standard: alles, höchstens `history.minutes`) |
 | GET | `/api/widget` | – | kompakter Zustand für Widgets/Kachel: `{online,status,label,heated,steamOn,steamReady,tankOk,group,groupSet,boiler,boilerSet,steam,steamSet,shot,next:{at,reason}|null,machine:{ip,api}|null}`; `machine` nur bei privater IPv4 (Notbetrieb der App) |
 | POST | `/api/machine/power` | `{"mode":"on"\|"off"\|"eco","steam":bool?}` | `{"ok":true}`. `{"mode":"on","steam":false}` schaltet ohne Dampfkessel ein (alte Xenia: Aktion 5, neue: `control 1` + `toggle/sb 0`) |
 | POST | `/api/machine/steam` | `{"on":bool}` | `{"ok":true}` |

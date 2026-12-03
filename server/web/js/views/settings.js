@@ -40,7 +40,7 @@ export function settingsView(root) {
       listButton('cloud', 'Von unterwegs', 'Zugriff über den Cloudflare-Tunnel', go('/einstellungen/unterwegs')),
       listButton('bell', 'Benachrichtigungen', 'Push-Meldungen auf diesem Gerät', go('/einstellungen/benachrichtigungen')),
       listButton('shield', 'Sicherheit', 'Passwort, angemeldete Geräte, HTTPS, Funktionen', go('/einstellungen/sicherheit')),
-      listButton('info', 'System', 'Version und Aktualisierung, Zeitzone, Sicherung, Protokoll', go('/einstellungen/system')))),
+      listButton('info', 'System', 'Version und Aktualisierung, Zeitzone, Verlauf, Sicherung, Protokoll', go('/einstellungen/system')))),
     ...(direct ? [] : group('Konto',
       android ? listButton('wifi', 'App-Verbindung ändern', 'Server-Adresse und Anmeldung der Android-App', () => window.XeniaApp.reauth()) : null,
       listButton('logout', 'Abmelden', null, logout))),

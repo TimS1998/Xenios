@@ -106,6 +106,7 @@ export const FIELDS = {
     return v;
   },
   logLevel: oneOf('Protokoll', ['debug', 'info', 'warn', 'error']),
+  'history.minutes': int('Verlauf', 10, 1440),
   trustProxy: oneOf('Vertrauter Proxy', ['loopback', 'private', 'all', 'none']),
   'http.enabled': bool('Tunnel-Port'),
   'http.host': host('Tunnel-Port: Adresse'),
@@ -291,7 +292,7 @@ export function authRoutes(route, app) {
       hooks.onTls?.();
     }
     if (keys.some((k) => LISTENER_FIELDS.includes(k))) setTimeout(() => hooks.onListeners?.(), 300).unref?.();
-    if (has(/^(features|grinder|machine)\./)) app.broadcastServer();
+    if (has(/^(features|grinder|machine|history)\./)) app.broadcastServer();
     log.info(`Einstellungen geändert: ${keys.map((k) => (SECRET_FIELDS.includes(k) ? `${k}=***` : k)).join(', ')}`);
     return keys;
   }

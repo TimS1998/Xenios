@@ -62,6 +62,8 @@ export const DEFAULTS = {
   },
   publicUrl: null,           // Adresse über den Cloudflare-Tunnel, z. B. https://xenios.deine-domain.de
   timezone: null,             // IANA-Zeitzone für Zeitplan und Wecker, z. B. "Europe/Berlin"; null = System bzw. TZ
+  // Verlauf der Temperaturen und Drücke (Kachel „Verlauf“): so viele Minuten zeichnet der Server auf, auch ohne offene App
+  history: { minutes: 60 },
   dataDir: 'data',
   logLevel: 'info',
 };

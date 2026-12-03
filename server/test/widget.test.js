@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LiveHistory, widgetExtras } from '../src/widget.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { widgetExtras } from '../src/widget.js';
+import { LiveHistory } from '../src/live-history.js';
 
 test('Widget-Daten: Verlauf, letzter Bezug, Tage, Zeiten, Pflege, laufender Bezug', () => {
   const now = Date.parse('2026-11-17T12:00:00');
@@ -25,4 +29,39 @@ test('Widget-Daten: Verlauf, letzter Bezug, Tage, Zeiten, Pflege, laufender Bezu
   assert.equal(w.care.daysSince, 3);
   assert.ok(w.history.length >= 119 && w.history.length <= 121, `10 min à 5 s: ${w.history.length}`);
   assert.ok(w.history.every((s) => s[0] <= 0 && s[0] >= -600));
+});
+
+test('Verlauf: eingestellte Dauer, Widget nur 10 min, übersteht Neustart', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xenios-verlauf-'));
+  const file = path.join(dir, 'live-history.json');
+  try {
+    let minutes = 60;
+    const now = Date.parse('2026-12-03T12:00:00');
+    const m = { online: true, temp: { group: 92.04, boiler: 95 }, pressure: { pump: 0, steam: 1.234 } };
+    const h = new LiveHistory({ spanMs: () => minutes * 60e3, file });
+    for (let t = now - 90 * 60e3; t <= now; t += 1000) h.add(m, t);
+    // alle 5 s ein Wert, nur die letzte Stunde
+    assert.equal(h.list(now).length, 721);
+    assert.ok(h.list(now)[0][0] >= now - 60 * 60e3);
+    assert.deepEqual(h.list(now).at(-1), [now, 92, 95, 0, 1.23]);
+    h.add({ online: false }, now + 5000);
+    assert.equal(h.samples.length, 721, 'offline: kein Wert');
+    // Widget bleibt bei 10 Minuten
+    const w = widgetExtras({ m, history: h, now });
+    assert.equal(w.history.length, 121);
+    assert.deepEqual(w.history.at(-1), [0, 92, 95, 0, 1.23]);
+    // Neustart: Datei wird beim Beenden geschrieben und wieder gelesen
+    h.flush();
+    const again = new LiveHistory({ spanMs: () => minutes * 60e3, file });
+    assert.equal(again.list(now).length, 721);
+    // kürzere Dauer gilt sofort
+    minutes = 10;
+    assert.equal(again.list(now).length, 121);
+    // Uhr zurückgestellt: Werte „aus der Zukunft“ fallen weg, die Aufzeichnung läuft weiter
+    again.add(m, now - 30 * 60e3);
+    assert.equal(again.samples.at(-1)[0], now - 30 * 60e3);
+    assert.ok(again.samples.every((s) => s[0] <= now - 30 * 60e3));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

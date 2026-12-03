@@ -244,14 +244,28 @@ export function targetBar(value, target, { max = null, width = 300, height = 26,
 }
 
 // Live-Diagramm wie auf der Seite „General“ der Original-Oberfläche: mehrere Sensoren über die Zeit.
-// samples: [{t, ...werte}], series: [{key, label, unit, axis: 'temp'|'bar', cls}]
-export function liveChart(samples, series, { width = 320, height = 150, spanMs = 5 * 60e3 } = {}) {
-  const now = Date.now();
+// samples: [{t, ...werte}] nach t sortiert, series: [{key, label, unit, axis: 'temp'|'bar', cls}]
+// Zeigt spanMs bis end; live: Zeitachse relativ („-5 min“), sonst Uhrzeiten. Lücken über einer Minute (Maschine
+// offline, Server aus) bleiben offen statt überbrückt.
+const GAP_MS = 60e3;
+const clock = (t) => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+// Index des ersten Werts, für den before() nicht mehr gilt (binäre Suche, Werte nach t sortiert)
+function seek(samples, before) {
+  let lo = 0;
+  let hi = samples.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (before(samples[mid])) lo = mid + 1; else hi = mid;
+  }
+  return lo;
+}
+export function liveChart(samples, series, { width = 320, height = 150, spanMs = 5 * 60e3, end = Date.now(), live = true } = {}) {
+  const start = end - spanMs;
   const pad = { l: 28, r: 24, t: 20, b: 16 }; // oben Platz für die Einheiten über der Skala
   const iw = width - pad.l - pad.r;
   const ih = height - pad.t - pad.b;
   const axes = { temp: [20, 110], bar: [0, 12] };
-  const x = (t) => pad.l + (1 - (now - t) / spanMs) * iw;
+  const x = (t) => pad.l + ((t - start) / spanMs) * iw;
   const y = (v, axis) => {
     const [lo, hi] = axes[axis];
     return pad.t + ih - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * ih;
@@ -267,13 +281,33 @@ export function liveChart(samples, series, { width = 320, height = 150, spanMs =
   }
   const perMin = iw / (spanMs / 60e3);
   const stepMin = [1, 2, 5, 10].find((st) => perMin * st >= 34) ?? 10; // „-10 min“ braucht etwa 30 Einheiten
-  for (let m = stepMin; m < spanMs / 60e3; m += stepMin) {
-    const gx = x(now - m * 60e3);
-    grid.push(h('text', { x: gx, y: height - 3, class: 'lbl', 'text-anchor': 'middle' }, `-${m} min`));
+  if (live) {
+    for (let m = stepMin; m < spanMs / 60e3; m += stepMin) {
+      grid.push(h('text', { x: x(end - m * 60e3), y: height - 3, class: 'lbl', 'text-anchor': 'middle' }, `-${m} min`));
+    }
+  } else {
+    // volle Minuten der Uhr; nicht so nah am Rand, dass die Beschriftung abgeschnitten wäre
+    const step = stepMin * 60e3;
+    for (let t = Math.ceil(start / step) * step; t < end; t += step) {
+      const gx = x(t);
+      if (gx > pad.l + 14 && gx < width - pad.r - 14) grid.push(h('text', { x: gx, y: height - 3, class: 'lbl', 'text-anchor': 'middle' }, clock(t)));
+    }
   }
-  const lines = series.map((s) => {
-    const pts = samples.filter((p) => p.t >= now - spanMs && Number.isFinite(p[s.key])).map((p) => `${x(p.t).toFixed(1)},${y(p[s.key], s.axis).toFixed(1)}`);
-    return pts.length > 1 ? h('polyline', { points: pts.join(' '), class: `ln ${s.cls}` }) : null;
+  // nur der sichtbare Ausschnitt (der Verlauf kann einen ganzen Tag umfassen)
+  const shown = samples.slice(seek(samples, (p) => p.t < start), seek(samples, (p) => p.t <= end));
+  const lines = series.flatMap((s) => {
+    const segs = [];
+    let pts = [];
+    let last = null;
+    for (const p of shown) {
+      const v = p[s.key];
+      const ok = Number.isFinite(v);
+      if (!ok || (last !== null && p.t - last > GAP_MS)) { if (pts.length > 1) segs.push(pts); pts = []; }
+      if (ok) pts.push(`${x(p.t).toFixed(1)},${y(v, s.axis).toFixed(1)}`);
+      last = ok ? p.t : null;
+    }
+    if (pts.length > 1) segs.push(pts);
+    return segs.map((seg) => h('polyline', { points: seg.join(' '), class: `ln ${s.cls}` }));
   });
   return h('svg', { class: 'live-chart', viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `Verlauf: ${series.map((s) => s.label).join(', ')}` },
     h('text', { x: 2, y: 10, class: 'lbl' }, '°C'), h('text', { x: width - 2, y: 10, class: 'lbl', 'text-anchor': 'end' }, 'bar'),

@@ -177,6 +177,9 @@ export const serverPage = (part) => (root) => {
       h('div', { class: 'card-head' }, icon(ic, 's20'), h('h3', { class: 'grow' }, title), badge || null),
       ...kids.filter(Boolean));
   };
+  // Auswahl als Chips; current: angezeigter Wert (Standard: der eingestellte)
+  const pick = (label, key, options, current = value(key)) => h('div', { class: 'chips', role: 'radiogroup', 'aria-label': label },
+    options.map(([v, text]) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(current === v), onclick: () => { change(key, v); paint(); } }, text)));
   const gap = () => h('div', { class: 'gap' });
   const warn = (txt) => h('div', { class: 'note warn' }, icon('warn', 's18'), h('span', {}, txt));
 
@@ -236,8 +239,6 @@ export const serverPage = (part) => (root) => {
     // Aussehen der Xenia für die Frontansicht unter „Schalter“: Ansicht, Farben (Vorlagen oder eigene) und Ausstattung
     // Reihe mit Beschriftung; Farbreihe: Vorlagen, optional „Wie Gehäuse“ (Wert null) und „Eigene“ mit Farbwähler
     const row = (label, ...kids) => h('div', { class: 'look-row' }, h('div', { class: 'small muted' }, label), ...kids);
-    const pick = (label, key, options, current) => h('div', { class: 'chips', role: 'radiogroup', 'aria-label': label },
-      options.map(([v, text]) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(current === v), onclick: () => { change(key, v); paint(); } }, text)));
     const colorRow = (label, key, presets, { fallback, same } = {}) => {
       const cur = value(key) || null;
       const shown = cur || fallback;
@@ -410,12 +411,16 @@ export const serverPage = (part) => (root) => {
     const time = card('Zeit', 'clock',
       select('Zeitzone für Zeitplan und Wecker', 'timezone', [[null, `System (${s.timezone})`], ...data.timezones.map((t) => [t, t.replace(/_/g, ' ')])]),
       h('div', { class: 'small muted', style: { 'margin-top': '6px' } }, `Serverzeit: ${new Date(s.serverTime).toLocaleString('de-DE', { timeZone: s.timezone })}`));
+    // Verlauf der Sensorwerte (Kachel „Verlauf“): Dauer der Aufzeichnung auf dem Server
+    const history = card('Verlauf', 'history',
+      h('p', { class: 'small muted' }, 'Der Server zeichnet Temperaturen und Drücke alle 5 s auf, auch wenn keine App offen ist. In der Kachel „Verlauf“ lässt sich so weit zurückblättern. Gilt für alle Geräte.'),
+      pick('Aufzeichnen für', 'history.minutes', [[10, '10 min'], [60, '1 h'], [180, '3 h'], [720, '12 h'], [1440, '24 h']]));
     const backup = card('Sicherung', 'download',
       h('p', { class: 'small muted' }, 'ZIP mit Konfiguration, Bezügen, Zeitplänen und Schlüsseln. Enthält secret.key – wie ein Passwort aufbewahren.'),
       h('div', { class: 'row', style: { 'margin-top': '8px', 'flex-wrap': 'wrap' } },
         h('button', { type: 'button', class: 'btn tonal', onclick: downloadBackup }, icon('download', 's18'), 'Sichern'),
         h('button', { type: 'button', class: 'btn tonal', onclick: restoreBackup }, icon('upload', 's18'), 'Einspielen')));
-    return [system, time, backup];
+    return [system, time, history, backup];
   }
 
   const PARTS = { modell: modelCards, muehle: grinderCards, unterwegs: remoteCards, benachrichtigungen: notifyCards, sicherheit: securityCards, system: systemCards };
