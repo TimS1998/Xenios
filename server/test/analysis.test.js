@@ -158,12 +158,20 @@ test('Pflege: Aufgaben an/aus, Intervall in Tagen oder Bezügen, eigene Aufgaben
   assert.equal(tasks[0].left, 2);
   assert.equal(tasks[0].due, false);
   assert.ok(tasks.slice(1).every((x) => !x.due && x.daysSince === 0 && x.shotsSince === 0));
-  // Duschsieb nach Bezügen, Dichtung aus, eigene Aufgabe dazu
+  // ab Werk: Backflush und Duschsieb an, Entkalken und Dichtung (365 Tage) schaltet man selbst ein
+  assert.deepEqual(tasks.map((x) => [x.id, x.on, x.every]), [['backflush', true, 5], ['descale', false, 365], ['gasket', false, 365], ['screen', true, 30]]);
+  // Einschalten zählt ab jetzt, auch wenn die Aufgabe schon lange angelegt ist
+  m.history.data.maintenance.tasks.find((x) => x.id === 'descale').lastAt = iso(400 * day);
+  // Duschsieb nach Bezügen, Entkalken an (alle 90 Tage), eigene Aufgabe dazu
   const next = tasks.map(({ id, on, every, unit }) => ({ id, on, every, unit }));
   next[3] = { id: 'screen', on: true, every: 5, unit: 'shots' };
-  next[2].on = false;
+  next[1] = { id: 'descale', on: true, every: 90, unit: 'days' };
   next.push({ id: 'neu', name: 'Mühle reinigen', every: 14, unit: 'days' });
   tasks = m.setMaintenance({ tasks: next }).tasks;
+  const descale = tasks.find((x) => x.id === 'descale');
+  assert.equal(descale.on, true);
+  assert.equal(descale.daysSince, 0, 'zählt ab dem Einschalten');
+  assert.equal(descale.due, false);
   const own = tasks.find((x) => x.custom);
   assert.equal(own.name, 'Mühle reinigen');
   assert.match(own.id, /^c[0-9a-z]+$/);

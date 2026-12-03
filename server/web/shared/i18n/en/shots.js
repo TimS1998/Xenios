@@ -42,7 +42,7 @@ export default {
     since: { one: '{days} day ago · {shots} shots since', other: '{days} days ago · {shots} shots since' },
     // Blatt „Pflege anpassen“
     editTitle: 'Customize maintenance',
-    editHint: 'What Xenios reminds you of and how often, by days or by shots. Due tasks show on the home page and as a notification.',
+    editHint: 'What Xenios reminds you of and how often, by days or by shots. A task counts from when it is switched on or marked done. Due tasks show on the home page and as a notification.',
     everyPrefix: 'every',
     everyLabel: 'Interval for {name}',
     unitLabel: 'Unit',

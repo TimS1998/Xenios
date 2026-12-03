@@ -42,7 +42,7 @@ export default {
     since: { one: 'Vor {days} Tag · {shots} Bezüge seitdem', other: 'Vor {days} Tagen · {shots} Bezüge seitdem' },
     // Blatt „Pflege anpassen“
     editTitle: 'Pflege anpassen',
-    editHint: 'Woran Xenios erinnert und wie oft, nach Tagen oder nach Bezügen. Fällige Aufgaben stehen auf der Startseite und kommen als Benachrichtigung.',
+    editHint: 'Woran Xenios erinnert und wie oft, nach Tagen oder nach Bezügen. Eine Aufgabe zählt ab dem Einschalten bzw. ab „Erledigt“. Fällige stehen auf der Startseite und kommen als Benachrichtigung.',
     everyPrefix: 'alle',
     everyLabel: 'Intervall für {name}',
     unitLabel: 'Einheit',

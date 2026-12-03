@@ -143,12 +143,13 @@ const RETRY_AFTER_FAIL_MS = 1500;
 // mit 35 % in ~12 s auf 8,5 bar, Spitze ~9,5 bar, beim Halten bis ~10 bar; bei 0 % bleibt er stehen, paddle/stop entlastet.
 export const BACKFLUSH = { cycles: 10, level: 35, bar: 8, holdMs: 5000, restMs: 5000, maxPumpMs: 30000 };
 
-// Eingebaute Pflege-Aufgaben mit Standard-Intervall (an/aus und Intervall in Tagen oder Bezügen einstellbar)
+// Eingebaute Pflege-Aufgaben mit Standard-Intervall und ob sie ab Werk an sind (Entkalken und Dichtung schaltet man
+// selbst ein); an/aus und Intervall in Tagen oder Bezügen einstellbar
 export const CARE_TASKS = [
-  { id: 'backflush', every: 7, unit: 'days' },
-  { id: 'descale', every: 90, unit: 'days' },
-  { id: 'gasket', every: 365, unit: 'days' },
-  { id: 'screen', every: 30, unit: 'days' },
+  { id: 'backflush', every: 7, unit: 'days', on: true },
+  { id: 'descale', every: 365, unit: 'days', on: false },
+  { id: 'gasket', every: 365, unit: 'days', on: false },
+  { id: 'screen', every: 30, unit: 'days', on: true },
 ];
 // Bezüge zählen aus dem gespeicherten Verlauf (höchstens 2000), daher nicht mehr
 export const CARE_LIMITS = { days: [1, 730], shots: [5, 2000] };
@@ -171,6 +172,11 @@ export function checkCareTasks(list, current = []) {
     const old = current.find((c) => c.id === id);
     const task = { id, on: x.on !== false, every, unit, lastAt: old?.lastAt ?? null };
     if (old?.notifiedFor !== undefined) task.notifiedFor = old.notifiedFor;
+    // gerade eingeschaltet: zählt ab jetzt (nicht ab dem Anlegen oder dem letzten Mal vor dem Ausschalten)
+    if (old && old.on === false && task.on) {
+      task.lastAt = new Date().toISOString();
+      delete task.notifiedFor;
+    }
     if (!builtin.has(id)) {
       const name = String(x.name ?? '').trim();
       if (!name || name.length > 40) throw httpError(400, t('core.errors.careName'));
@@ -186,7 +192,7 @@ export function checkCareTasks(list, current = []) {
     out.push(task);
   }
   for (const d of CARE_TASKS) {
-    if (!seen.has(d.id)) out.push(current.find((c) => c.id === d.id) || { id: d.id, on: true, every: d.every, unit: d.unit, lastAt: new Date().toISOString() });
+    if (!seen.has(d.id)) out.push(current.find((c) => c.id === d.id) || { id: d.id, on: d.on, every: d.every, unit: d.unit, lastAt: new Date().toISOString() });
   }
   if (out.filter((x) => !builtin.has(x.id)).length > CARE_MAX_CUSTOM) throw httpError(400, t('core.errors.careTooMany', { n: CARE_MAX_CUSTOM }));
   return out;
@@ -1226,7 +1232,7 @@ export class Machine extends Emitter {
       if (m.tasks.some((x) => x.id === d.id)) continue;
       m.tasks.splice(CARE_TASKS.indexOf(d), 0, d.id === 'backflush'
         ? { id: d.id, on: true, every: m.intervalDays ?? d.every, unit: 'days', lastAt: m.backflushAt ?? null }
-        : { id: d.id, on: true, every: d.every, unit: d.unit, lastAt: new Date().toISOString() });
+        : { id: d.id, on: d.on, every: d.every, unit: d.unit, lastAt: new Date().toISOString() });
       changed = true;
     }
     if (changed) this.history.save();
