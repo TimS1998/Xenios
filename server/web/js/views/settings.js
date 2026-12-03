@@ -4,7 +4,7 @@ import { h, icon, fmt, fmtInt, snackbar, switchEl, sliderRow, ago } from '../ui.
 import { api, store, isClassic, classicPages, subscribe } from '../api.js';
 import { logout, applyTheme, localStorageGet, localStorageSet, inAndroidApp, navigate, navChoices, THEME_DEFAULTS, uiPalette, gaugeKey, gaugeChoice } from '../app.js';
 import { hiddenTabs, setTabHidden, COMPONENTS, isHidden, setComponentHidden, noSteamOn, setNoSteamOn, onPrefs } from '../prefs.js';
-import { t } from '../../shared/i18n.js';
+import { t, setLang, pickLang, langChoice, setLangChoice, LANGS, LANG_NAMES } from '../../shared/i18n.js';
 
 const listButton = (ic, title, sub, onclick) => h('button', { class: 'list-item clickable as-button', onclick },
   h('span', { class: 'lead' }, icon(ic)),
@@ -57,7 +57,31 @@ export function settingsView(root) {
 
 // --- Unterseiten der App ---------------------------------------------------------------------------------------
 export function appearanceView(root) {
-  root.append(themeCard());
+  root.append(languageCard(), themeCard());
+}
+
+// Sprache dieses Geräts: eigene Wahl oder die des Geräts. Nach dem Wechsel lädt die App neu (alle Texte).
+function languageCard() {
+  const choice = langChoice();
+  const pick = async (v) => {
+    if (v === choice) return;
+    setLangChoice(v);
+    setLang(v || navigator.language);
+    // Benachrichtigungen dieses Browsers künftig in der neuen Sprache
+    try {
+      const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+      const sub = await reg?.pushManager?.getSubscription();
+      if (sub) await api('/api/push/lang', { method: 'POST', body: { endpoint: sub.endpoint } });
+    } catch { /* egal */ }
+    location.reload();
+  };
+  const options = [['', t('settings.language.auto', { lang: LANG_NAMES[pickLang(navigator.language)] })], ...LANGS.map((l) => [l, LANG_NAMES[l]])];
+  return h('div', { class: 'card' },
+    h('div', { class: 'muted small' }, t('settings.language.title')),
+    h('div', { class: 'chips' }, options.map(([v, label]) =>
+      h('button', { class: 'chip', lang: v || null, 'aria-pressed': String(choice === v), onclick: () => pick(v) }, label))),
+    h('div', { class: 'muted small', style: { 'margin-top': '12px' } }, t('settings.language.hint')),
+    inAndroidApp() ? h('div', { class: 'muted small', style: { 'margin-top': '4px' } }, t('settings.language.android')) : null);
 }
 
 export function viewPrefsView(root) {

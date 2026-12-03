@@ -110,6 +110,7 @@ export const FIELDS = {
   },
   logLevel: oneOf(() => t('server.fields.logLevel'), ['debug', 'info', 'warn', 'error']),
   'history.minutes': int(() => t('server.fields.history'), 10, 1440),
+  'history.everyS': int(() => t('server.fields.historyEvery'), 1, 60),
   trustProxy: oneOf(() => t('server.fields.trustProxy'), ['loopback', 'private', 'all', 'none']),
   'http.enabled': bool(() => t('server.fields.httpPort')),
   'http.host': host(() => t('server.fields.httpHost')),

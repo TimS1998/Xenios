@@ -6,6 +6,7 @@ Die App spricht **nur** mit dieser API, nie direkt mit Maschine oder Mühle. All
 - **Anmeldung:** `POST /auth/login` setzt ein HttpOnly-Cookie (`__Host-xs` über HTTPS, sonst `xs`), `SameSite=Lax`, gleitend gültig 90 Tage. Der Server speichert nur einen SHA-256-Hash des Tokens (`data/sessions.json`).
 - **Android-App:** Statt Cookie geht auch `Authorization: Bearer <token>` (Token aus `POST /auth/device`).
 - **CSRF-Schutz:** Jede Anfrage außer GET braucht den Header `X-Xenia: 1`. Ist ein `Origin`-Header gesetzt, muss er zum Host passen.
+- **Sprache:** Meldungen des Servers kommen in der Sprache aus `X-Lang` (z. B. `en`), beim Live-Stream aus `?lang=`, sonst aus `Accept-Language`; ohne passende Sprache Deutsch.
 - **Brute-Force-Schutz:** Nach 5 Fehlversuchen pro IP 1 min Sperre, danach doppelt so lang, höchstens 1 h. Zusätzlich gilt eine globale Bremse von 30 Fehlversuchen pro 10 min. Das Passwort wird mit scrypt (N = 32768) gehasht.
 - **Header:** strenge Content-Security-Policy (`default-src 'self'`, keine Inline-Skripte), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, HSTS über HTTPS.
 - **Heimnetz-HTTP (optional, `lan`):** eigener Port ohne Verschlüsselung für die Android-App zu Hause. Proxy-Header werden dort nie ausgewertet.
@@ -96,6 +97,7 @@ Die App spricht **nur** mit dieser API, nie direkt mit Maschine oder Mühle. All
 | GET | `/api/push/key` | – | VAPID-Schlüssel und Themen |
 | POST | `/api/push/subscribe` | `{"subscription", "prefs":{heated,shot,steam,tank,power,fault,offline,grinder}}` | Push anmelden/ändern |
 | POST | `/api/push/prefs` | `{"endpoint"}` | Einstellungen dieses Geräts |
+| POST | `/api/push/lang` | `{"endpoint"}` | Benachrichtigungen dieses Geräts in der Sprache der Anfrage |
 | POST | `/api/push/unsubscribe` | `{"endpoint"}` | abmelden |
 | POST | `/api/push/test` | `{"endpoint"}` | Test-Benachrichtigung |
 

@@ -65,3 +65,21 @@ test('Verlauf: eingestellte Dauer, Widget nur 10 min, übersteht Neustart', () =
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Verlauf: eingestellter Takt (1 s), Widget bleibt bei etwa einem Wert je 5 s', () => {
+  const now = Date.parse('2026-11-17T12:00:00');
+  let every = 1000;
+  const h = new LiveHistory({ everyMs: () => every });
+  const m = { online: true, temp: { group: 90, boiler: 91 }, pressure: { pump: 0, steam: 1.5 } };
+  // Abfragen etwa jede Sekunde, mit Schwankung: keiner fällt weg
+  let at = now - 10 * 60e3;
+  for (let i = 0; i < 600; i++) { h.add(m, at); at += i % 2 ? 950 : 1050; }
+  assert.equal(h.samples.length, 600);
+  h.add(m, at - 600); // zu dicht am letzten Wert
+  assert.equal(h.samples.length, 600);
+  const w = widgetExtras({ m, history: h, now: at });
+  assert.ok(w.history.length >= 119 && w.history.length <= 122, `Widget: ${w.history.length} Werte`);
+  every = 10000;
+  h.add(m, at + 5000);
+  assert.equal(h.samples.length, 600, 'neuer Takt gilt sofort');
+});

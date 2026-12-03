@@ -87,6 +87,11 @@ class Prefs(context: Context) {
         get() = p.getString("widgetTheme", null)
         set(v) = p.edit().putString("widgetTheme", v).apply()
 
+    /** Eigene Sprache der App ("" = Sprache des Handys), siehe AppLanguage */
+    var language: String
+        get() = p.getString("language", "") ?: ""
+        set(v) = p.edit().putString("language", v).apply()
+
     /** Einschalten ohne Dampfkessel (gilt für App, Widgets und Shortcut „Ein“); null = noch nie gesetzt */
     var noSteamOn: Boolean
         get() = p.getBoolean("noSteamOn", false)

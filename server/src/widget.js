@@ -7,6 +7,8 @@ const r1 = (v, d = 1) => (v === null || v === undefined || !Number.isFinite(Numb
 
 // Das Widget „Verlauf“ zeigt die letzten 10 Minuten (die Aufzeichnung kann länger sein, siehe live-history.js)
 const WIDGET_HISTORY_MS = 10 * 60e3;
+// Dem Widget genügt ein Wert je 5 s, auch wenn der Server feiner aufzeichnet (Widgets laden oft)
+const WIDGET_STEP_MS = 5000;
 
 // Kurve auf höchstens n Punkte ausdünnen (Zeit, Druck, Gewicht)
 function thin(curve, n = 90) {
@@ -59,6 +61,15 @@ export function widgetExtras({ m, shots = [], maintenance = null, history = null
     const b = maintenance.backflush;
     out.care = { due: Boolean(b.due), daysSince: b.daysSince, intervalDays: b.intervalDays, lastAt: b.lastAt };
   }
-  if (history) out.history = history.list(now, WIDGET_HISTORY_MS).map(([at, ...v]) => [Math.round((at - now) / 1000), ...v]);
+  if (history) {
+    // höchstens etwa ein Wert je 5 s; der neueste bleibt immer dabei
+    const all = history.list(now, WIDGET_HISTORY_MS);
+    const rows = [];
+    all.forEach((r, i) => {
+      const prev = rows[rows.length - 1];
+      if (!prev || r[0] - prev[0] >= WIDGET_STEP_MS - 250 || i === all.length - 1) rows.push(r);
+    });
+    out.history = rows.map(([at, ...v]) => [Math.round((at - now) / 1000), ...v]);
+  }
   return out;
 }

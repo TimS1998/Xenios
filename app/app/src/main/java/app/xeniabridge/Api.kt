@@ -123,6 +123,8 @@ object Api {
             conn.instanceFollowRedirects = false
             conn.setRequestProperty("Accept", "application/json")
             conn.setRequestProperty("User-Agent", "XeniaApp/${BuildConfigInfo.VERSION}")
+            // Texte vom Server (z. B. Wochentage im Widget) in der Sprache der App
+            conn.setRequestProperty("Accept-Language", java.util.Locale.getDefault().toLanguageTag())
             if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
             if (method != "GET") {
                 // Wie die Web-App: eigener Header als CSRF-Schutz

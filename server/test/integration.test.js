@@ -11,6 +11,7 @@ import { DEFAULTS, deepMerge } from '../src/config.js';
 import { hashPassword } from '../src/auth.js';
 import { generateVapidKeys } from '../src/push.js';
 import { setLogLevel } from '../src/log.js';
+import { t, textEvent } from '../web/shared/i18n.js';
 
 setLogLevel('error');
 const PW = 'test-passwort-123';
@@ -458,6 +459,17 @@ test('Verlauf: Server zeichnet ohne offene App auf, Dauer einstellbar', async ()
   assert.equal((await call('GET', '/api/state')).json.server.history.minutes, 1440);
   assert.equal((await call('GET', '/api/history')).json.minutes, 1440);
   await call('PUT', '/api/admin/config', { changes: { 'history.minutes': 60 } });
+  // Takt: 1–60 s; die Maschine wird nie seltener abgefragt (auch ohne offene App und ausgeschaltet)
+  for (const bad of [0, 61, 2.5]) assert.equal((await call('PUT', '/api/admin/config', { changes: { 'history.everyS': bad } })).status, 400, `Takt ${bad}`);
+  assert.equal((await call('PUT', '/api/admin/config', { changes: { 'history.everyS': 1 } })).status, 200);
+  assert.equal((await call('GET', '/api/state')).json.server.history.everyS, 1);
+  assert.equal((await call('GET', '/api/history')).json.everyS, 1);
+  const saved = { ...app.machine.cfg };
+  try {
+    Object.assign(app.machine.cfg, { pollIdleMs: 10000, pollBackgroundMs: 10000 });
+    assert.ok(app.machine._interval() <= 1000, `Abfrage alle ${app.machine._interval()} ms`);
+  } finally { Object.assign(app.machine.cfg, saved); }
+  await call('PUT', '/api/admin/config', { changes: { 'history.everyS': 5 } });
   r = await call('GET', '/api/history', undefined, { auth: false });
   assert.equal(r.status, 401);
 });
@@ -548,6 +560,54 @@ test('Backflush über die Pumpensteuerung: Runden, Entlasten, eingetragen; Stopp
   } finally {
     Object.assign(BACKFLUSH, saved);
   }
+});
+
+// Live-Stream öffnen: ready = Snapshot da, event = erstes Ereignis mit diesem tag (nach höchstens 5 s null), close()
+function openStream(query, tag) {
+  const ctrl = new AbortController();
+  let ready;
+  const readyP = new Promise((r) => { ready = r; });
+  const eventP = (async () => {
+    const res = await fetch(`${base}/api/stream${query}`, { headers: { Cookie: cookie }, signal: ctrl.signal });
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return null;
+      buf += dec.decode(value, { stream: true });
+      if (buf.includes('event: snapshot')) ready();
+      for (const m of buf.matchAll(/event: event\ndata: (.*)\n/g)) {
+        const ev = JSON.parse(m[1]);
+        if (ev.tag === tag) return ev;
+      }
+    }
+  })().catch(() => null);
+  const timeout = new Promise((r) => setTimeout(() => r(null), 5000).unref());
+  return { ready: Promise.race([readyP, timeout]), event: Promise.race([eventP, timeout]), close: () => ctrl.abort() };
+}
+
+test('Sprache: Meldungen je Anfrage (X-Lang, Accept-Language), Ereignisse je Live-Stream', async () => {
+  const err = async (headers) => (await call('GET', '/api/gibt-es-nicht', undefined, { headers })).json.error;
+  assert.equal(await err({}), 'Nicht gefunden');
+  assert.equal(await err({ 'X-Lang': 'en' }), 'Not found');
+  assert.equal(await err({ 'Accept-Language': 'en-GB,en;q=0.9,de;q=0.8' }), 'Not found');
+  assert.equal(await err({ 'Accept-Language': 'fr-FR' }), 'Nicht gefunden', 'unbekannte Sprache: Deutsch');
+  assert.equal((await call('GET', '/api/push/key', undefined, { headers: { 'X-Lang': 'en' } })).json.topics.shot, t('server.push.topics.shot', null, 'en'));
+  // Dasselbe Ereignis kommt in jedem Stream in dessen Sprache an
+  const emit = () => app.machine.emit('event', textEvent({ topic: 'tank', tag: 'lang-test', at: new Date().toISOString() },
+    () => ({ title: t('core.events.tankEmpty.title'), body: t('core.events.tankEmpty.body') })));
+  const streams = [openStream('?lang=en', 'lang-test'), openStream('', 'lang-test')];
+  let en, de;
+  try {
+    await Promise.all(streams.map((x) => x.ready));
+    emit();
+    [en, de] = await Promise.all(streams.map((x) => x.event));
+  } finally { streams.forEach((x) => x.close()); }
+  assert.ok(en && de, 'Ereignis in beiden Streams');
+  assert.equal(en.title, t('core.events.tankEmpty.title', null, 'en'));
+  assert.equal(de.title, t('core.events.tankEmpty.title', null, 'de'));
+  assert.notEqual(en.title, de.title);
 });
 
 test('Abmelden entwertet die Sitzung', async () => {

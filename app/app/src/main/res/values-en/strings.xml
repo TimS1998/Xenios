@@ -1,0 +1,303 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Xenios</string>
+    <string name="widget_power">Xenios – On/Off</string>
+    <string name="widget_power_desc">Turn the machine on or off with one tap</string>
+    <string name="widget_powerns">Xenios – On without steam/Off</string>
+    <string name="widget_powerns_desc">Turn the machine on without the steam boiler, or off, with one tap</string>
+    <string name="widget_mode">Xenios – On/Eco/Off</string>
+    <string name="widget_mode_desc">Status plus On, Eco and Off in one row</string>
+    <string name="widget_switch">Xenios – Controls</string>
+    <string name="widget_switch_desc">On, Eco, Off, steam boiler and Without steam</string>
+    <string name="widget_large">Xenios – Espresso machine (large)</string>
+    <string name="widget_large_desc">Status and controls</string>
+    <string name="widget_gauges">Xenios – Gauges</string>
+    <string name="widget_gauges_desc">Pressure, group head, brew boiler and steam boiler with targets</string>
+    <string name="widget_targets">Xenios – Targets</string>
+    <string name="widget_targets_desc">Set group head, brew boiler and steam pressure</string>
+    <string name="widget_care">Xenios – Maintenance</string>
+    <string name="widget_care_desc">When the next backflush is due</string>
+    <string name="widget_history">Xenios – History (10 min)</string>
+    <string name="widget_history_desc">Temperatures and pressures from the last 10 minutes</string>
+    <string name="widget_lastshot">Xenios – Last shot</string>
+    <string name="widget_lastshot_desc">Shot time, yield, ratio and curve</string>
+    <string name="widget_shots">Xenios – Shots</string>
+    <string name="widget_shots_desc">Last shot and shots per day</string>
+    <string name="widget_shotslarge">Xenios – Shots (large)</string>
+    <string name="widget_shotslarge_desc">Last shot, shots per day and shot times</string>
+    <string name="tile_label">Espresso machine</string>
+    <string name="sc_on_short">Turn on</string>
+    <string name="sc_on_long">Turn machine on</string>
+    <string name="sc_off_short">Turn off</string>
+    <string name="sc_off_long">Turn machine off</string>
+    <string name="sc_eco_short">Eco</string>
+    <string name="sc_eco_long">Eco mode</string>
+    <string name="sc_timer_short">Timer</string>
+    <string name="sc_timer_long">Weekly timer</string>
+    <string name="sc_dashboard_short">Dashboard</string>
+    <string name="sc_dashboard_long">Open dashboard</string>
+    <string name="setup_title">Connect to Xenios</string>
+    <string name="setup_text">The server’s Cloudflare address and/or local address, plus the app password. The app gets its own sign-in for this, which appears under “Signed-in devices” in Settings.</string>
+    <string name="mode_server">With server (Xenios, also on the go)</string>
+    <string name="mode_direct">Directly on the home network (no server)</string>
+    <string name="direct_text">The app talks to the machine and grinder directly over Wi-Fi. This only works at home. Without a server there are no push notifications, no additional schedules and no turning on before the alarm.</string>
+    <string name="direct_scan">Search on Wi-Fi</string>
+    <string name="direct_help">Finding IPs – guide</string>
+    <string name="direct_machine">Machine IP address</string>
+    <string name="direct_api_new">New Xenia (Brew-by-Sync)</string>
+    <string name="direct_api_old">Old Xenia (DBL)</string>
+    <string name="direct_grinder">Grinder IP address (optional)</string>
+    <string name="direct_grinder_pw">Grinder owner password (optional)</string>
+    <string name="direct_grinder_hint">Without a password, the app only shows whether the grinder is reachable. With a password, it also shows recipes, grinds and messages.</string>
+    <string name="setup_url">Server address (Cloudflare)</string>
+    <string name="setup_local">Local address on Wi-Fi (optional)</string>
+    <string name="setup_local_hint">The server’s IP is enough (e.g. 192.168.178.32): the app connects over HTTPS with the server’s own certificate (port 8443) or over HTTP. It is used while the phone is on the home network, otherwise the Cloudflare address.</string>
+    <string name="server_scan">Search on Wi-Fi</string>
+    <string name="server_help">Finding the IP – guide</string>
+    <string name="setup_password">App password</string>
+    <string name="setup_name">Device name</string>
+    <string name="setup_connect">Connect</string>
+    <string name="state_offline">No connection</string>
+    <string name="state_login">Sign in</string>
+    <!-- Allgemein: Fehlertext ohne Einzelheiten (Widgets, Toasts) -->
+    <string name="error_generic">Error</string>
+
+    <!-- Zustand der Maschine: Widgets und Schnelleinstellungs-Kachel -->
+    <string name="state_shot">Shot running</string>
+    <string name="state_off">Off</string>
+    <string name="state_eco">Eco</string>
+    <string name="state_fault">Fault</string>
+    <string name="state_ready">Ready</string>
+    <string name="state_heating">Heating up</string>
+
+    <!-- Hinweis, solange ein Schaltbefehl läuft (Widgets, Kachel) -->
+    <string name="switch_note_on">Turning on …</string>
+    <string name="switch_note_off">Turning off …</string>
+    <string name="switch_note_eco">Switching to Eco …</string>
+    <string name="switch_note_steam_on">Steam boiler on …</string>
+    <string name="switch_note_steam_off">Steam boiler off …</string>
+
+    <!-- Widgets: Titel in der Kopfzeile (WidgetPainter.head setzt „Xenios – “ davor) -->
+    <string name="widget_head_title">Xenios – %1$s</string>
+    <string name="widget_title_power">On/Off</string>
+    <string name="widget_title_powerns">On without steam/Off</string>
+    <string name="widget_title_mode">On/Eco/Off</string>
+    <string name="widget_title_switch">Controls</string>
+    <string name="widget_title_large">Espresso machine</string>
+    <string name="widget_title_gauges">Gauges</string>
+    <string name="widget_title_targets">Targets</string>
+    <string name="widget_title_care">Maintenance</string>
+    <string name="widget_title_history">History (10 min)</string>
+    <string name="widget_title_lastshot">Last shot</string>
+    <string name="widget_title_shots">Shots</string>
+
+    <!-- Widgets: Fehler und fehlende Daten -->
+    <string name="widget_error_direct_only">In direct mode, only in the app</string>
+    <string name="widget_error_render">Widget error: %1$s %2$s</string>
+    <string name="widget_error_login">Xenios – %1$s</string>
+    <string name="widget_missing_care">Maintenance needs a server</string>
+    <string name="widget_missing_history">History needs a server</string>
+    <string name="widget_missing_shots">Shots need a server</string>
+    <string name="widget_missing_update_server">Update the server (from 2.12.13)</string>
+
+    <!-- Widgets „Ein/Aus“ und „Ein ohne Dampf/Aus“: Zeile unter dem Zustand -->
+    <string name="widget_power_temp_nosteam">%1$s °C · without steam</string>
+    <string name="widget_power_nosteam">without steam</string>
+
+    <!-- Widgets: Knöpfe Ein/Eco/Aus und Kippschalter -->
+    <string name="widget_seg_on">On</string>
+    <string name="widget_seg_eco">Eco</string>
+    <string name="widget_seg_off">Off</string>
+    <string name="widget_toggle_steam">Steam boiler</string>
+    <string name="widget_toggle_steam_value">on · %1$s bar</string>
+    <string name="widget_toggle_on">on</string>
+    <string name="widget_toggle_off">off</string>
+    <string name="widget_toggle_nosteam">Turn on without steam</string>
+
+    <!-- Widget „Espressomaschine groß“: Statuszeile und Abzeichen -->
+    <string name="widget_large_group">Group head %1$s °C</string>
+    <string name="widget_large_steam">Steam %1$s bar</string>
+    <string name="widget_large_next_on">Next turn-on %1$s</string>
+    <string name="widget_large_no_next">No turn-on scheduled</string>
+    <string name="widget_badge_tank_ok">Tank OK</string>
+    <string name="widget_badge_tank_empty">Tank empty</string>
+    <string name="widget_badge_steam_on">Steam on</string>
+    <string name="widget_badge_steam_off">Steam off</string>
+    <string name="widget_badge_scale">Scale connected</string>
+    <!-- bisher ohne Einzahl (auch „1 Bezüge heute“); Wortlaut unverändert übernommen -->
+    <plurals name="widget_badge_shots_today">
+        <item quantity="one">%1$d shot today</item>
+        <item quantity="other">%1$d shots today</item>
+    </plurals>
+
+    <!-- Widget „Instrumente“: Beschriftungen und Ziele unter den Manometern -->
+    <string name="widget_gauge_pressure">Pressure</string>
+    <string name="widget_gauge_group">Group head</string>
+    <string name="widget_gauge_boiler">Brew boiler</string>
+    <string name="widget_gauge_steam">Steam boiler</string>
+    <string name="widget_gauge_target_bar">Target %1$s bar</string>
+    <string name="widget_gauge_target_celsius">Target %1$s °C</string>
+    <string name="widget_gauge_target_bar_off">off · target %1$s bar</string>
+
+    <!-- Widget „Sollwerte“: Zeilen -->
+    <string name="widget_target_group">Group</string>
+    <string name="widget_target_boiler">Boiler</string>
+    <string name="widget_target_steam">Steam</string>
+
+    <!-- Widget „Pflege“ -->
+    <string name="widget_care_days_short">%1$d d</string>
+    <string name="widget_care_backflush">Backflush</string>
+    <string name="widget_care_due">due</string>
+    <string name="widget_care_tomorrow">tomorrow</string>
+    <string name="widget_care_in_days">in %1$d days</string>
+
+    <!-- Widgets „Letzter Bezug“ und „Bezüge“ -->
+    <string name="widget_shot_last_at">Last · %1$s</string>
+    <string name="widget_shot_none">No shots yet</string>
+    <string name="widget_shots_total_7d">%1$d in 7 days</string>
+    <string name="widget_shots_per_day">Per day</string>
+    <string name="widget_shots_times">Shot times</string>
+
+    <!-- Widgets: leere Diagramme (WidgetDraw) -->
+    <string name="widget_chart_no_curve">No curve</string>
+    <string name="widget_chart_no_history">No history yet</string>
+    <string name="widget_chart_no_shots">No shots yet</string>
+
+    <!-- Server-Aufrufe (Api): Fehlermeldungen in Widgets, Toasts und Einrichtung -->
+    <string name="api_error_not_logged_in">Not signed in</string>
+    <string name="api_error_not_configured">Not set up</string>
+    <string name="api_error_redirect">Redirect – is Cloudflare Access active? The app needs direct access.</string>
+    <string name="api_error_http">Error %1$d</string>
+    <string name="api_error_machine_unreachable">Machine unreachable</string>
+    <string name="api_error_shot_running">Shot running – please stop it on the machine</string>
+    <string name="api_error_no_token">Server returned no token – update Xenios?</string>
+    <string name="api_error_unknown_host">Server not found</string>
+    <string name="api_error_timeout">Timed out</string>
+    <string name="api_error_tls">TLS error: certificate invalid or changed (re-enter the local address)</string>
+    <string name="api_error_no_connection">No connection (%1$s)</string>
+    <string name="api_error_refused">refused</string>
+
+    <!-- Direkt-Modus (DirectMachine, NetworkScan): Fehlermeldungen und Gerätename -->
+    <string name="direct_error_no_machine_ip">No machine IP set up</string>
+    <string name="direct_error_machine_unreachable">Machine unreachable (home network only)</string>
+    <string name="direct_error_machine_http">Machine responds with HTTP %1$d</string>
+    <string name="direct_error_unexpected">Unexpected response from the machine</string>
+    <string name="direct_error_invalid_mode">Invalid mode</string>
+    <string name="direct_scan_grinder">Grinder</string>
+
+    <!-- Hauptfenster (MainActivity): Toasts, Ladefehler-Dialog, Brücke zur Web-App -->
+    <string name="main_toast_download">Download: %1$s</string>
+    <string name="main_error_title_page">Page could not be loaded</string>
+    <string name="main_error_title_server">Server unreachable</string>
+    <string name="main_error_retry">Try again</string>
+    <string name="main_error_change">Change connection</string>
+    <string name="main_error_unknown">Unknown error</string>
+    <string name="main_direct_version">App %1$s</string>
+    <string name="main_http_direct_only">Direct mode only</string>
+    <string name="main_save_impossible">Cannot save</string>
+    <string name="main_save_done">Saved to Downloads: %1$s</string>
+    <string name="main_save_failed">Saving failed: %1$s</string>
+    <string name="main_no_clock_app">No clock app found</string>
+
+    <!-- Einrichtung (SetupActivity): Fehlermeldungen -->
+    <string name="setup_error_local_network">Without the “Devices on the local network” permission, the app cannot search for the machine and grinder. You can grant it in the app’s Android settings – or enter the IPs manually.</string>
+    <string name="setup_error_no_server_found">No Xenios server found on Wi-Fi (searched: HTTPS port 8443, HTTP port 80/8080). Same Wi-Fi? Otherwise enter the server’s IP manually.</string>
+    <string name="setup_error_nothing_found">Nothing found. Is the phone on the same Wi-Fi as the machine and grinder? Otherwise enter the IPs manually (guide).</string>
+    <string name="setup_error_machine_ip">Machine: please enter an IP address on the home network, e.g. 192.168.178.55</string>
+    <string name="setup_error_grinder_ip">Grinder: please enter an IP address on the home network, e.g. 192.168.178.54</string>
+    <string name="setup_error_no_xenia">No Xenia responds at %1$s. Same Wi-Fi? Correct IP?</string>
+    <string name="setup_error_server_url">Server address: https:// (http only on your own network)</string>
+    <string name="setup_error_local_url">Local address: home network addresses only, such as 192.168.178.32</string>
+    <string name="setup_error_no_address">Please enter at least one address</string>
+    <string name="setup_error_no_password">Please enter the app password</string>
+    <string name="setup_error_server_unreachable">Server unreachable</string>
+
+    <!-- Einrichtung: Suche im WLAN (Knopf, Fortschritt, Ergebnislisten) -->
+    <string name="setup_scan_button">Searching …</string>
+    <string name="setup_scan_subnet">Searching Wi-Fi (%1$s.1–254) …</string>
+    <string name="setup_scan_running">Searching Wi-Fi …</string>
+    <string name="setup_scan_progress">Searching Wi-Fi … %1$d of %2$d addresses</string>
+    <string name="setup_scan_progress_found">Searching Wi-Fi … %1$d of %2$d addresses · %3$d found</string>
+    <string name="setup_scan_servers_title">Server found – tap to apply</string>
+    <string name="setup_scan_found_title">Found – tap to apply</string>
+    <string name="setup_scan_found_machine">Machine: %1$s – %2$s</string>
+    <string name="setup_scan_found_grinder">Grinder: %1$s – %2$s</string>
+    <string name="setup_scan_done">Done</string>
+
+    <!-- Einrichtung: Anleitungen „IP finden“ (HTML; %1$s = setup_help_subnet oder leer) -->
+    <string name="setup_help_ok">OK</string>
+    <string name="setup_help_subnet"> (%1$s.1–254)</string>
+    <string name="setup_help_server_title">Finding the server’s IP</string>
+    <string name="setup_help_server_html"><![CDATA[<p><b>Easiest way:</b> tap “Search on Wi-Fi”. The app queries all devices on this phone’s Wi-Fi%1$s and fills in the Xenios server.</p>
+<p><b>Raspberry Pi / server:</b> enter <b>hostname -I</b> on the device – the first address is the IP on Wi-Fi.</p>
+<p><b>Fritz!Box</b> (addresses 192.168.178.x): open <b>fritz.box</b> → <b>Home Network → Network → Network Connections</b>. The Pi is usually called <b>raspberrypi</b>. Tip: tick “Always assign the same IPv4 address to this network device”.</p>
+<p><b>Address:</b> Xenios listens on <b>https://&lt;IP&gt;:8443</b> (or http port 80/8080).</p>
+<p><b>Check:</b> open <b>https://&lt;IP&gt;:8443/</b> in the phone’s browser. The Xenios sign-in appears (accept the certificate warning).</p>]]></string>
+    <string name="setup_help_ip_title">Finding IP addresses</string>
+    <string name="setup_help_ip_html"><![CDATA[<p><b>Easiest way:</b> tap “Search on Wi-Fi”. The app queries all devices on this phone’s Wi-Fi%1$s and shows the machine and grinder.</p>
+<p><b>Fritz!Box</b> (addresses 192.168.178.x):</p>
+<ol>
+<li>Open <b>fritz.box</b> in a browser and sign in.</li>
+<li>Go to <b>Home Network → Network → Network Connections</b>.</li>
+<li>The <b>machine</b> is usually called <b>ESP32-…</b> or <b>espressif</b>, the <b>grinder</b> <b>hemro_hsg_…</b> or “Hemro”.</li>
+<li>The IP address is in the “IP address” column.</li>
+<li>Tip: for the device, click “Edit” and tick <b>“Always assign the same IPv4 address to this network device”</b>. Otherwise the address may change after a restart.</li>
+</ol>
+<p><b>Other routers:</b> in the router’s interface or app, look for “Devices”, “Clients” or “DHCP” and check for ESP32 or Hemro.</p>
+<p><b>On the grinder:</b> its IP address is in the E64 WS menu under Network/Wi-Fi.</p>
+<p><b>Check:</b> open <b>http://&lt;IP&gt;/</b> in the phone’s browser. For the machine, the Xenia interface appears. For the grinder, open <b>https://&lt;IP&gt;/</b> and accept the certificate warning.</p>]]></string>
+
+    <!-- Hinweis „Wecker und Erinnerungen“ (ExactAlarms), einmalig beim Öffnen der App -->
+    <string name="exact_title">Keep widgets up to date</string>
+    <string name="exact_text">For the widgets to refresh every 5 seconds, the app needs the “Alarms and reminders” permission. This does not wake the phone; nothing is queried while the screen is off.\n\nWithout the permission, the widgets refresh more slowly. You can grant it at any time under Settings → Widgets.</string>
+    <string name="exact_allow">Allow</string>
+    <string name="exact_later">Later</string>
+
+    <!-- App-Shortcuts (ActionActivity): Toast nach dem Schalten -->
+    <string name="action_on">Turning Xenia on</string>
+    <string name="action_on_nosteam">Turning Xenia on without steam</string>
+    <string name="action_eco">Eco mode active</string>
+    <string name="action_off">Xenia turned off</string>
+
+    <!-- App-Update (AppUpdate): Fehler in den Einstellungen der Web-App -->
+    <string name="update_error_rate_limited">GitHub is rate limiting right now, try again later</string>
+    <string name="update_error_http">GitHub responds with HTTP %1$d</string>
+    <string name="update_error_no_connection">No connection to GitHub</string>
+
+    <!-- App-Update, Installation (Installer.kt der Varianten „updater“ und „manuell“): Fehler in den Einstellungen der Web-App -->
+    <string name="update_install_no_setting">“Install unknown apps” setting not found</string>
+    <string name="update_install_bad_size">GitHub reports an unexpected APK size</string>
+    <string name="update_install_http">Download: HTTP %1$d</string>
+    <string name="update_install_too_big">APK larger than announced</string>
+    <string name="update_install_incomplete">Download incomplete</string>
+    <string name="update_install_checksum">APK checksum does not match the release</string>
+    <string name="update_install_save_failed">Could not save the APK</string>
+    <string name="update_install_unreadable">APK unreadable</string>
+    <string name="update_install_other_app">The APK belongs to a different app</string>
+    <string name="update_install_build_mismatch">APK build number does not match the release</string>
+    <string name="update_install_other_key">The APK is signed with a different key than this app (self-built?). Install it manually from the release once.</string>
+    <string name="update_install_no_dialog">Android requires confirmation but shows no dialog</string>
+    <string name="update_install_aborted">Installation cancelled</string>
+    <string name="update_install_failed">Installation failed: %1$s</string>
+    <string name="update_install_unknown_reason">unknown reason</string>
+    <string name="update_install_confirm_failed">Could not open the confirmation: %1$s</string>
+    <string name="update_install_no_browser">No browser found</string>
+    <!-- Keine Verbindung: Fehlerbild der Widgets (Api.problem) und Bildschirm der App (OfflineScreen) -->
+    <string name="problem_no_connection">No connection</string>
+    <string name="problem_machine_unreachable">Machine unreachable</string>
+    <string name="problem_server_unreachable">Server unreachable</string>
+    <string name="problem_certificate">Server certificate does not match</string>
+    <string name="problem_error_status">Error %1$d</string>
+    <string name="widget_error_line">%1$s · %2$s</string>
+    <string name="widget_error_tap_retry">Tap to retry</string>
+    <string name="widget_large_offline">Machine unreachable – off or not on Wi-Fi?</string>
+    <string name="offline_text">The Xenios server is not responding.</string>
+    <string name="offline_hint">Is the phone on Wi-Fi or online, and is the server (e.g. the Raspberry Pi) running?</string>
+    <string name="offline_retry_in">Retrying in %1$d s …</string>
+    <string name="offline_connecting">Connecting …</string>
+    <string name="offline_direct">Connect directly to the machine</string>
+    <string name="offline_tried">Tried: %1$s</string>
+    <string name="offline_connecting_app">Connecting to Xenios …</string>
+    <string name="offline_timeout">The page is not loading (timed out).</string>
+    <string name="offline_http">The server responds with error %1$d (e.g. tunnel is up, server behind it is not).</string>
+</resources>

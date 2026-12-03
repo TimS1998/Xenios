@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { t, tRaw, pickLang, setLang, lang, locale, CATALOGS, DEFAULT_LANG } from '../web/shared/i18n.js';
+import { t, tRaw, pickLang, setLang, lang, locale, withLang, textEvent, CATALOGS, DEFAULT_LANG, LANGS, LANG_NAMES } from '../web/shared/i18n.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -64,4 +64,21 @@ test('i18n: jeder t()-Schlüssel im Code steht im deutschen Katalog', () => {
     }
   }
   assert.deepEqual(missing, []);
+});
+
+test('i18n: Englisch, withLang und Ereignisse je Empfänger', () => {
+  assert.deepEqual(LANGS.filter((l) => !LANG_NAMES[l]), [], 'jede Sprache hat einen Namen');
+  assert.equal(t('common.save', null, 'en'), 'Save');
+  assert.equal(locale('en'), 'en-GB');
+  assert.equal(pickLang('en-US'), 'en');
+  assert.equal(withLang('en', () => t('common.save')), 'Save');
+  assert.equal(withLang('en', () => withLang('de', () => t('common.save'))), 'Speichern', 'verschachtelt');
+  assert.equal(t('common.save'), 'Speichern', 'danach wieder die Grundsprache');
+  assert.throws(() => withLang('en', () => { throw new Error('x'); }));
+  assert.equal(lang(), 'de', 'auch nach einem Fehler');
+  const ev = textEvent({ topic: 'tank', tag: 'x' }, () => ({ title: t('common.save') }));
+  assert.equal(ev.title, 'Speichern');
+  assert.deepEqual(Object.keys(ev), ['topic', 'tag', 'title'], 'text ist nicht aufzählbar');
+  assert.equal(withLang('en', () => ev.text().title), 'Save');
+  assert.equal(JSON.parse(JSON.stringify(ev)).text, undefined);
 });

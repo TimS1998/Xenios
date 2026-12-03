@@ -4,7 +4,7 @@ import path from 'node:path';
 import { JsonStore } from './store.js';
 import { logger } from './log.js';
 import { httpError } from './machine.js';
-import { t } from '../web/shared/i18n.js';
+import { t, textEvent } from '../web/shared/i18n.js';
 
 const log = logger('wecker');
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -162,7 +162,7 @@ export class Wake {
       if (m.statusKey === 'off' || m.statusKey === 'eco') {
         await this.machine.power('on', this.store.data.config.steam ?? undefined);
         log.info(`Eingeschaltet für Wecker ${when} (${p.device})`);
-        this.onEvent({ topic: 'power', ...wakeEventText(when, p.device), tag: 'wake', at: new Date(now).toISOString() });
+        this.onEvent(textEvent({ topic: 'power', tag: 'wake', at: new Date(now).toISOString() }, () => wakeEventText(when, p.device)));
       }
       this.store.data.fired = { id: p.id, alarm: p.alarm };
       this.store.save(0);

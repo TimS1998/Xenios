@@ -3,7 +3,7 @@
 import { Emitter } from './emitter.js';
 import { openSqlite } from './sqlite-read.js';
 import { logger } from './log.js';
-import { t, tRaw, locale } from './i18n.js';
+import { t, tRaw, locale, textEvent } from './i18n.js';
 
 let log = logger('muehle');
 
@@ -254,16 +254,18 @@ export class Grinder extends Emitter {
     // Ereignisse
     if (last && this._lastGrindId !== null && last.id > this._lastGrindId) {
       const g = last;
-      const vals = g.success && g.weightG ? { weight: fmt(g.weightG), time: fmt(g.durationMs / 1000), target: g.targetG ? fmt(g.targetG) : null } : null;
-      const txt = !vals ? t('core.grinder.ground.aborted') : vals.target ? t('core.grinder.ground.bodyTarget', vals) : t('core.grinder.ground.body', vals);
-      this.emit('event', { topic: 'grinder', title: t('core.grinder.ground.title'), body: txt, tag: 'grind', silent: true });
+      this.emit('event', textEvent({ topic: 'grinder', tag: 'grind', silent: true }, () => {
+        const vals = g.success && g.weightG ? { weight: fmt(g.weightG), time: fmt(g.durationMs / 1000), target: g.targetG ? fmt(g.targetG) : null } : null;
+        const body = !vals ? t('core.grinder.ground.aborted') : vals.target ? t('core.grinder.ground.bodyTarget', vals) : t('core.grinder.ground.body', vals);
+        return { title: t('core.grinder.ground.title'), body };
+      }));
     }
     this._lastGrindId = last ? last.id : 0;
     const relevant = /Hopper|Fan|Agsa|Disc|Loadcell|LoadCell|Ddd|Ntc|Unreliable/;
     for (const a of this.state.alerts.filter((x) => x.active)) {
       if (!this._knownAlerts.has(a.id)) {
         if (this._knownAlertsReady && relevant.test(a.type)) {
-          this.emit('event', { topic: 'grinder', title: t('core.grinder.alertTitle'), body: alertText(a.type), tag: `galert-${a.id}` });
+          this.emit('event', textEvent({ topic: 'grinder', tag: `galert-${a.id}` }, () => ({ title: t('core.grinder.alertTitle'), body: alertText(a.type) })));
         }
         this._knownAlerts.add(a.id);
       }
