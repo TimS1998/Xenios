@@ -2,12 +2,13 @@
 // Kennzahlen, zugeordneter Mahlvorgang der Mühle, Bewertung mit Notizen und der Einstell-Assistent.
 // Dazu die Schnellbewertung direkt nach einem Bezug (Geschmack, Stärke, Mahlgrad → nächster Schritt).
 import { h, icon, fmt, fmtInt, snackbar, fullscreen, sheet, switchEl } from '../ui.js';
-import { api, hasGrinder } from '../api.js';
+import { api, store, hasGrinder } from '../api.js';
 import { shotChart } from '../gauge.js';
-import { targetCurve, shotMetrics, curveYield, STRENGTH } from '../../shared/shot-analysis.js';
+import { targetCurve, shotMetrics, curveYield, STRENGTH, shotSeconds, shotTimeMode } from '../../shared/shot-analysis.js';
 import { TASTE } from '../../shared/machine-core.js';
 import { TYPE_DE } from './grinder.js';
 import { navigate } from '../app.js';
+import { hiddenCompare, setCompareHidden } from '../prefs.js';
 import { t, locale } from '../../shared/i18n.js';
 
 const ADVICE_ICON = { finer: 'tune', coarser: 'tune', keep: 'check', longer: 'scale', shorter: 'scale', puck: 'warn' };
@@ -125,12 +126,20 @@ function paint(root, d, close, onChange, page = false) {
   const title = `${when.toLocaleDateString(locale(), { weekday: 'short', day: '2-digit', month: '2-digit' })} · ${when.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })}`;
   const sub = [shot.no ? t('shots.row.no', { n: fmtInt(shot.no) }) : null, shot.script?.title ? t('shots.detail.script', { title: shot.script.title }) : null, shot.estimated ? t('shots.detail.estimated') : null].filter(Boolean).join(' · ');
 
+  // Gesamtzeit oder ohne Vorbrühen, wie für den Tab Bezüge eingestellt
+  const timeMode = shotTimeMode(store.machine?.shotTime, 'shots');
+
   // --- Kurve mit Vergleich ---
   const chartBox = h('div', { class: 'chart-box' });
   const legend = h('div', { class: 'chips legend-chips' });
+  // Frühere Bezüge einzeln: Chip antippen blendet die Kurve aus bzw. ein (gemerkt je Gerät, gilt auch beim Vergleich
+  // anderer Bezüge), darauf zeigen hebt sie hervor
+  const cmpChips = h('div', { class: 'chips compare-chips' });
+  let hot = null;
   const toggle = (key, label, cls, available) => (available ? h('button', { class: `chip ${cls}`, 'aria-pressed': String(show[key]), onclick: (e) => {
     show[key] = !show[key];
     e.currentTarget.setAttribute('aria-pressed', String(show[key]));
+    cmpChips.hidden = !show.compare;
     drawChart();
   } }, label) : null);
   function drawChart() {
@@ -138,11 +147,30 @@ function paint(root, d, close, onChange, page = false) {
       chartBox.replaceChildren(h('p', { class: 'muted small' }, t('shots.detail.noCurve')));
       return;
     }
+    const hidden = hiddenCompare();
     chartBox.replaceChildren(shotChart(shot.curve, {
       width: 640, height: 260, minSeconds: 20,
-      compare: show.compare ? d.compare.map((s) => s.curve) : [],
+      compare: show.compare ? d.compare.filter((s) => !hidden.has(String(s.id))).map((s) => s.curve) : [],
+      hot: hot?.curve ?? null,
       reference: show.reference && d.reference ? d.reference.curve : null,
       target: show.target ? target : null,
+    }));
+  }
+  function paintCompareChips() {
+    const hidden = hiddenCompare();
+    cmpChips.replaceChildren(...d.compare.map((s) => {
+      const w = new Date(s.endedAt);
+      const secs = shotSeconds(s, timeMode);
+      const label = [`${w.toLocaleDateString(locale(), { day: '2-digit', month: '2-digit' })} ${w.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })}`,
+        secs ? `${fmt(secs, 0)} s` : null].filter(Boolean).join(' · ');
+      const on = !hidden.has(String(s.id));
+      const highlight = (yes) => {
+        const next = yes ? s : hot === s ? null : hot;
+        if (next !== hot) { hot = next; drawChart(); }
+      };
+      return h('button', { class: 'chip', type: 'button', 'aria-pressed': String(on), 'aria-label': t('shots.detail.compareShotAria', { when: label }),
+        onclick: () => { setCompareHidden(s.id, on); paintCompareChips(); drawChart(); },
+        onpointerenter: () => highlight(true), onpointerleave: () => highlight(false), onfocus: () => highlight(true), onblur: () => highlight(false) }, label);
     }));
   }
   legend.replaceChildren(
@@ -151,29 +179,38 @@ function paint(root, d, close, onChange, page = false) {
     toggle('target', t('shots.detail.legendTarget'), 'target', Boolean(target)),
     toggle('compare', t('shots.detail.legendCompare', { n: d.compare.length }), 'cmp', d.compare.length > 0),
     toggle('reference', t('shots.detail.legendReference'), 'ref', Boolean(d.reference)));
+  cmpChips.hidden = !d.compare.length || !(shot.curve?.length > 1);
+  paintCompareChips();
   drawChart();
 
-  // --- Kennzahlen, Mühle, Tipp ---
-  const kpiBox = h('div', { class: 'dash-kpis detail-kpis' });
+  // --- Kennzahlen in drei Gruppen: Zeiten (die eingestellte zuerst), Menge, Druck. Mühle, Tipp ---
+  const kpiBox = h('div', { class: 'detail-kpi-groups' });
   const grindBox = h('div', {});
   const adviceBox = h('div', {});
   function paintFacts() {
     const m = shotMetrics(shot);
     const k = (label, v, unit = '') => h('div', { class: 'kpi' }, h('div', { class: 'k' }, label), h('div', { class: 'v' }, v ?? '–', v !== null && v !== undefined && unit ? h('span', { class: 'muted small' }, ` ${unit}`) : null));
-    kpiBox.replaceChildren(...[
-      k(t('shots.detail.kpiTime'), m.timeS !== null ? fmt(m.timeS) : null, 's'), // ohne Vorbrühen, wie an der Xenia
-      k(t('shots.detail.kpiYield'), m.yieldG !== null ? fmt(m.yieldG) : null, 'g'),
-      m.doseG !== null ? k(m.doseAssumed ? t('shots.detail.kpiDoseDefault') : t('shots.detail.kpiDose'), fmt(m.doseG), 'g')
-        // Ohne Dosis kein Verhältnis: direkt zur Einstellung „Standard-Dosis“
-        : h('button', { class: 'kpi kpi-link', type: 'button', onclick: () => navigate('/einstellungen/bezuege') },
-          h('div', { class: 'k' }, t('shots.detail.kpiDose')), h('div', { class: 'v' }, '–'), h('div', { class: 'muted small' }, t('shots.detail.setDefaultDose'))),
-      k(t('shots.detail.kpiRatio'), m.ratio !== null ? `1:${fmt(m.ratio)}` : null),
-      k(t('shots.detail.kpiPreinfusion'), m.preinfusionS !== null ? fmt(m.preinfusionS) : null, 's'),
-      m.preinfusionS !== null ? k(t('shots.detail.kpiTotal'), m.totalS !== null ? fmt(m.totalS) : null, 's') : null,
-      k(t('shots.detail.kpiFirstDrop'), m.firstDropS !== null ? fmt(m.firstDropS) : null, 's'),
-      k(t('shots.detail.kpiAvgPressure'), m.avgPressure !== null ? fmt(m.avgPressure) : null, 'bar'),
-      k(t('shots.detail.kpiMaxPressure'), m.maxPressure !== null ? fmt(m.maxPressure) : null, 'bar'),
-      k(t('shots.detail.kpiAvgFlow'), m.avgFlow !== null ? fmt(m.avgFlow) : null, 'g/s')].filter(Boolean));
+    const s = (v) => (v !== null ? fmt(v) : null);
+    const total = k(t('shots.detail.kpiTotal'), s(m.totalS), 's');
+    const brew = k(t('shots.detail.kpiBrew'), s(m.timeS), 's');
+    // Ohne Vorbrühen sind beide Zeiten gleich: dann nur „Bezugszeit“
+    const times = m.preinfusionS !== null
+      ? [timeMode === 'brew' ? brew : total, k(t('shots.detail.kpiPreinfusion'), s(m.preinfusionS), 's'), timeMode === 'brew' ? total : brew]
+      : [k(t('shots.detail.kpiTime'), s(m.totalS ?? m.timeS), 's')];
+    const group = (...tiles) => h('div', { class: 'dash-kpis detail-kpis' }, ...tiles);
+    kpiBox.replaceChildren(
+      group(...times, k(t('shots.detail.kpiFirstDrop'), s(m.firstDropS), 's')),
+      group(
+        m.doseG !== null ? k(m.doseAssumed ? t('shots.detail.kpiDoseDefault') : t('shots.detail.kpiDose'), fmt(m.doseG), 'g')
+          // Ohne Dosis kein Verhältnis: direkt zur Einstellung „Standard-Dosis“
+          : h('button', { class: 'kpi kpi-link', type: 'button', onclick: () => navigate('/einstellungen/bezuege') },
+            h('div', { class: 'k' }, t('shots.detail.kpiDose')), h('div', { class: 'v' }, '–'), h('div', { class: 'muted small' }, t('shots.detail.setDefaultDose'))),
+        k(t('shots.detail.kpiYield'), s(m.yieldG), 'g'),
+        k(t('shots.detail.kpiRatio'), m.ratio !== null ? `1:${fmt(m.ratio)}` : null),
+        k(t('shots.detail.kpiAvgFlow'), s(m.avgFlow), 'g/s')),
+      group(
+        k(t('shots.detail.kpiAvgPressure'), s(m.avgPressure), 'bar'),
+        k(t('shots.detail.kpiMaxPressure'), s(m.maxPressure), 'bar')));
     const g = shot.dose;
     grindBox.replaceChildren(g
       ? h('div', { class: 'row' }, icon('grinder', 's20'),
@@ -226,7 +263,7 @@ function paint(root, d, close, onChange, page = false) {
   root.replaceChildren(
     head(close, title, sub, page),
     h('div', { class: 'stagger detail' },
-      h('section', { class: 'card' }, chartBox, legend),
+      h('section', { class: 'card' }, chartBox, legend, cmpChips),
       kpiBox,
       hasGrinder() ? h('section', { class: 'card' }, h('h3', { class: 'card-head' }, icon('grinder', 's20'), t('shots.detail.grinder')), grindBox) : null,
       adviceBox,
@@ -264,7 +301,8 @@ export async function quickRate(id, { taste = null, onChange } = {}) {
   const n = { ...(shot.notes || {}) };
   if (taste) n.taste = taste;
   const m = shotMetrics(shot);
-  const facts = [m.timeS !== null ? `${fmt(m.timeS)} s` : null, m.yieldG !== null ? `${fmt(m.yieldG)} g` : null, m.ratio !== null ? `1:${fmt(m.ratio)}` : null, shot.script?.title || null].filter(Boolean).join(' · ');
+  const secs = shotSeconds(shot, shotTimeMode(store.machine?.shotTime, 'shots'));
+  const facts = [secs !== null ? `${fmt(secs)} s` : null, m.yieldG !== null ? `${fmt(m.yieldG)} g` : null, m.ratio !== null ? `1:${fmt(m.ratio)}` : null, shot.script?.title || null].filter(Boolean).join(' · ');
   const bean = beanField(d.beans, n.bean || d.beans[0]?.name || '');
   const grind = grindField(n.grind || '', d.lastGrind);
   const body = h('div', { class: 'quick-rate' });

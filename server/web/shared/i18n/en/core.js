@@ -171,6 +171,7 @@ export default {
     beanNameMissing: 'Bean: name is missing',
     minShotRange: 'Minimum duration must be between {min} and {max} s',
     defaultDoseRange: 'Default dose must be between 3 and 40 g',
+    shotTime: 'Invalid choice for the displayed time',
     shotNotFound: 'Shot not found',
     rating: 'Rating: 1 to 5 stars',
     taste: 'Taste: sour, balanced or bitter',

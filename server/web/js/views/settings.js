@@ -98,6 +98,7 @@ export function shotPrefsView(root) {
   const unsubs = [];
   root.append(h('div', { class: 'folds' },
     openFold(fold(t('settings.machine.foldShots'), 'shotlog', shotFilterCard())),
+    fold(t('settings.shots.timeTitle'), 'timer', shotTimeCard()),
     isHidden('scale') ? null : fold(t('settings.machine.foldScale'), 'scale', scaleCard(features, unsubs))));
   return () => unsubs.forEach((u) => u());
 }
@@ -493,6 +494,40 @@ function shotFilterCard() {
         h('label', { class: 'field' }, h('span', {}, t('settings.shots.dose')), doseInput), // Beschriftung über dem Feld wie überall
         h('div', { style: { height: '12px' } }), // Abstand zum Speichern-Knopf wie bei den übrigen Formularen
         save);
+    } catch (e) {
+      box.replaceChildren(h('div', { class: 'muted small' }, e.message));
+    }
+  })();
+  return box;
+}
+
+// Angezeigte Bezugszeit: global und je Tab (leer = wie global). Gilt auf dem Server bzw. in der App für alle Geräte;
+// Widgets und Benachrichtigungen folgen der globalen Wahl. Jede Auswahl wird sofort gespeichert.
+function shotTimeCard() {
+  const box = h('div', {}, h('div', { class: 'muted small' }, t('settings.machine.loading')));
+  (async () => {
+    try {
+      let cur = (await api('/api/shots/settings')).shotTime;
+      const modes = [['total', t('settings.shots.timeTotal')], ['brew', t('settings.shots.timeBrew')]];
+      const field = (label, key) => {
+        const options = key === 'all' ? modes : [['', t('settings.shots.timeLikeAll')], ...modes];
+        const select = h('select', { class: 'text' }, options.map(([v, txt]) => h('option', { value: v, selected: (cur[key] ?? '') === v }, txt)));
+        select.addEventListener('change', async () => {
+          try {
+            cur = (await api('/api/shots/settings', { method: 'PUT', body: { shotTime: { ...cur, [key]: select.value || null } } })).shotTime;
+            snackbar(t('settings.shots.timeSaved'));
+          } catch (e) {
+            select.value = cur[key] ?? '';
+            snackbar(e.message);
+          }
+        });
+        return h('label', { class: 'field', style: { 'margin-top': '8px' } }, h('span', {}, label), select);
+      };
+      box.replaceChildren(
+        h('p', { class: 'muted small' }, t('settings.shots.timeHint')),
+        field(t('settings.shots.timeAll'), 'all'),
+        field(t('settings.shots.timeHome'), 'home'),
+        field(t('settings.shots.timeShots'), 'shots'));
     } catch (e) {
       box.replaceChildren(h('div', { class: 'muted small' }, e.message));
     }

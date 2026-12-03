@@ -155,6 +155,21 @@ test('Mindestdauer einstellbar: kürzere Bezüge werden weder protokolliert noch
   assert.equal(m.shotSettings().defaultDoseG, null);
 });
 
+test('Angezeigte Zeit: global und je Tab, im Zustand für App und Widgets, Tipp nach dem Tab Bezüge', () => {
+  const m = machine([{ id: 'v', endedAt: '2026-11-01T08:00:00.000Z', timeMs: 24400, preinfusionMs: 7100, brewMs: 17300, weight: 36, dose: { g: 18 } }]);
+  assert.deepEqual(m.shotSettings().shotTime, { all: 'total', home: null, shots: null }, 'ab Werk Gesamtzeit wie der Timer der Xenia');
+  assert.deepEqual(m.snapshot().shotTime, { all: 'total', home: null, shots: null });
+  assert.equal(m.shotDetail('v').advice, null, '24,4 s gesamt: kein Zeit-Tipp');
+  const r = m.setShotSettings({ shotTime: { all: 'total', home: null, shots: 'brew' } });
+  assert.deepEqual(r.shotTime, { all: 'total', home: null, shots: 'brew' });
+  assert.equal(m.shotDetail('v').advice.dir, 'finer', '17,3 s ohne Vorbrühen: zu schnell');
+  assert.match(m.shotDetail('v').advice.text, /17,3 s/);
+  assert.throws(() => m.setShotSettings({ shotTime: { all: null } }), /angezeigte Zeit/);
+  assert.throws(() => m.setShotSettings({ shotTime: { all: 'total', home: 'egal' } }), /angezeigte Zeit/);
+  m.setShotSettings({ minShotS: 12 });
+  assert.equal(m.shotSettings().shotTime.shots, 'brew', 'andere Einstellungen lassen die Zeit-Wahl stehen');
+});
+
 test('Ausbeute: Bluetooth-Waage der DBL (SCALE_WEIGHT) und Waage, die am Ende schon zurücksetzt', async () => {
   const { normalizeLive } = await import('../web/shared/machine-api.js');
   // interne Waage fehlt (0), die Bluetooth-Waage misst

@@ -93,10 +93,25 @@ export function shotPhases(shot) {
   const preMs = Math.round(preS * 1000);
   return { totalMs, preMs, brewMs: totalMs !== null ? Math.max(0, totalMs - preMs) : null, firstDropMs: firstS !== null ? Math.round(firstS * 1000) : null };
 }
-// Bezugszeit in Sekunden (ohne Vorbrühen) für Listen, Kacheln und Statistik
-export function brewSeconds(shot) {
-  const b = shotPhases(shot).brewMs;
-  return b ? b / 1000 : null;
+// Welche Zeit eines Bezugs gezeigt und für Tipps bewertet wird, einstellbar global und je Tab (Startseite, Bezüge):
+// 'total' = Gesamtzeit ab Pumpenstart wie der Timer der Xenia ab Werk, 'brew' = Bezugszeit ohne Vorbrühen.
+// cfg = { all, home, shots } aus den Bezugs-Einstellungen; ein Tab ohne eigene Wahl (null) folgt `all`.
+export const SHOT_TIME_MODES = ['total', 'brew'];
+export const SHOT_TIME_PLACES = ['home', 'shots'];
+export function shotTimeMode(cfg, place = null) {
+  return ((place && cfg?.[place]) || cfg?.all) === 'brew' ? 'brew' : 'total';
+}
+// Angezeigte Zeit eines Bezugs in Sekunden; null ohne Zeit
+export function shotSeconds(shot, mode) {
+  const ph = shotPhases(shot);
+  const ms = mode === 'brew' ? ph.brewMs : ph.totalMs;
+  return ms ? ms / 1000 : null;
+}
+// Laufender Bezug: Gesamtzeit läuft durch; ohne Vorbrühen zählt im Vorbrühen dessen Dauer, danach die Bezugszeit.
+// pre = das Vorbrühen läuft noch
+export function liveSeconds(shot, mode) {
+  const lt = liveTimes(shot);
+  return { pre: lt.pre, s: mode === 'brew' ? (lt.pre ? lt.preS : lt.brewS) : (shot?.timeMs || 0) / 1000 };
 }
 // Laufender Bezug: im Vorbrühen dessen Dauer, danach die Bezugszeit ab Ende des Vorbrühens
 export function liveTimes(shot) {
@@ -202,10 +217,12 @@ function plannedSeconds(steps) {
   return last ? last[0] : null;
 }
 
-// shot: der bewertete Bezug; earlier: ältere Bezüge (neueste zuerst). → { dir, size, title, text, anchor, trail } oder null
-export function dialIn(shot, earlier = []) {
+// shot: der bewertete Bezug; earlier: ältere Bezüge (neueste zuerst); mode: Zeit wie im Tab Bezüge (shotTimeMode).
+// → { dir, size, title, text, anchor, trail } oder null
+export function dialIn(shot, earlier = [], mode = 'total') {
   const n = shot?.notes || {};
-  const m = shotMetrics(shot);
+  const secs = (s) => { const r = shotSeconds(s, mode); return r === null ? null : Math.round(r * 10) / 10; };
+  const timeS = secs(shot);
   const bean = n.bean || null;
   const end = Date.parse(shot?.endedAt) || Date.now();
   // Vergleich: bewertete Bezüge derselben Bohne der letzten 14 Tage (ohne Bohne: der letzten 2 Tage)
@@ -214,14 +231,14 @@ export function dialIn(shot, earlier = []) {
     && (s.notes?.bean || null) === bean && end - Date.parse(s.endedAt) <= span && Date.parse(s.endedAt) <= end);
   const prev = rated[0] || null;
   const anchorShot = rated.find((s) => (s.notes.taste === 'balanced' || s.notes.reference) && s.notes.grind);
-  const anchor = anchorShot ? { grind: anchorShot.notes.grind, at: anchorShot.endedAt, timeS: shotMetrics(anchorShot).timeS } : null;
-  const trail = [shot, ...rated.slice(0, 3)].reverse().map((s) => ({ at: s.endedAt, grind: s.notes?.grind ?? null, taste: s.notes?.taste ?? null, timeS: shotMetrics(s).timeS }));
+  const anchor = anchorShot ? { grind: anchorShot.notes.grind, at: anchorShot.endedAt, timeS: secs(anchorShot) } : null;
+  const trail = [shot, ...rated.slice(0, 3)].reverse().map((s) => ({ at: s.endedAt, grind: s.notes?.grind ?? null, taste: s.notes?.taste ?? null, timeS: secs(s) }));
 
   const planned = plannedSeconds(shot?.script?.steps);
   const long = planned !== null && planned > 32; // Profil mit langer Pumpzeit: Zeitregeln gelten nicht
-  const fast = !long && m.timeS !== null && m.timeS < 22;
-  const slow = !long && m.timeS !== null && m.timeS > 35;
-  const time = m.timeS !== null ? `${String(m.timeS).replace('.', ',')} s` : '';
+  const fast = !long && timeS !== null && timeS < 22;
+  const slow = !long && timeS !== null && timeS > 35;
+  const time = timeS !== null ? `${String(timeS).replace('.', ',')} s` : '';
   const pt = prev?.notes?.taste;
   const out = (dir, size, text) => ({ dir, size, title: DIAL_TITLE()[dir][size], text, anchor, trail });
 

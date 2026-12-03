@@ -1,10 +1,10 @@
 // Bezugs-Protokoll: alle Bezüge dauerhaft (Server-Datei bzw. App-Speicher), Statistik, Filter, Pflege, CSV-Export.
 // Ein Bezug öffnet die Analyse (Kurve mit Vergleich, Kennzahlen, Bewertung).
 import { h, icon, fmt, fmtInt, snackbar, sheet, confirmDialog, switchEl } from '../ui.js';
-import { api, subscribe, hasPaddle } from '../api.js';
+import { api, store, subscribe, hasPaddle } from '../api.js';
 import { navigate } from '../app.js';
 import { isHidden } from '../prefs.js';
-import { shotMetrics, dialIn, brewSeconds } from '../../shared/shot-analysis.js';
+import { shotMetrics, dialIn, shotSeconds, shotTimeMode } from '../../shared/shot-analysis.js';
 import { TASTE } from '../../shared/machine-core.js';
 import { quickRate, adviceNote } from './shot-detail.js';
 import { t, locale } from '../../shared/i18n.js';
@@ -58,6 +58,8 @@ export function shotsView(root) {
   let data = { shots: [], total: 0, beans: [] };
   let filter = 'all';
   let bean = '';
+  // Gesamtzeit oder ohne Vorbrühen, wie für den Tab Bezüge eingestellt (Einstellungen → Bezüge)
+  const timeMode = () => shotTimeMode(store.machine?.shotTime, 'shots');
 
   async function load() {
     try {
@@ -152,12 +154,13 @@ export function shotsView(root) {
     if (!n.taste && !n.strength) {
       if (age > 3 * 3600e3) return dial.replaceChildren();
       const m = shotMetrics(last);
-      const facts = [m.timeS !== null ? `${fmt(m.timeS)} s` : null, m.yieldG !== null ? `${fmt(m.yieldG)} g` : null, m.ratio !== null ? `1:${fmt(m.ratio)}` : null].filter(Boolean).join(' · ');
+      const secs = shotSeconds(last, timeMode());
+      const facts = [secs !== null ? `${fmt(secs)} s` : null, m.yieldG !== null ? `${fmt(m.yieldG)} g` : null, m.ratio !== null ? `1:${fmt(m.ratio)}` : null].filter(Boolean).join(' · ');
       return dial.replaceChildren(h('section', { class: 'card rate-card' },
         h('div', { class: 'row' }, icon('tune', 's20'), h('div', { class: 'grow' }, h('div', {}, t('shots.rate.askLast')), h('div', { class: 'small muted' }, [new Date(last.endedAt).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }), facts].filter(Boolean).join(' · ')))),
         h('div', { class: 'chips big-chips' }, Object.entries(TASTE).map(([k, label]) => h('button', { class: 'chip', onclick: () => quickRate(last.id, { taste: k, onChange: load }) }, label)))));
     }
-    const a = dialIn(last, data.shots.slice(1));
+    const a = dialIn(last, data.shots.slice(1), timeMode());
     dial.replaceChildren(a ? h('section', { class: 'dial-card' }, h('div', { class: 'section-title' }, t('shots.rate.next')), adviceNote(a, last.dose?.recipe)) : null);
   }
 
@@ -178,7 +181,8 @@ export function shotsView(root) {
       const v = recent.map(f).filter((x) => Number.isFinite(x) && x > 0);
       return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
     };
-    const avgTime = avg((s) => (brewSeconds(s) || 0) * 1000); // Bezugszeit ohne Vorbrühen
+    const mode = timeMode();
+    const avgTime = avg((s) => (shotSeconds(s, mode) || 0) * 1000);
     const avgRatio = avg((s) => shotMetrics(s).ratio);
 
     const beans = data.beans?.length ? data.beans : [...new Set(shots.map((s) => s.notes?.bean).filter(Boolean))].map((n) => ({ name: n }));
@@ -271,12 +275,13 @@ export function shotsView(root) {
   function shotRow(s) {
     const time = new Date(s.endedAt).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
     const m = shotMetrics(s);
+    const secs = shotSeconds(s, timeMode());
     const amount = m.yieldG ? `${fmt(m.yieldG)} g` : s.volumeMl ? `${fmt(s.volumeMl, 0)} ml` : '–';
     const n = s.notes || {};
     return h('button', { class: 'list-item clickable as-button shot-item', type: 'button', onclick: () => navigate(`/bezuege/bezug?id=${encodeURIComponent(s.id)}`) },
       h('span', { class: 'lead' }, icon(n.reference ? 'check' : 'coffeeLine')),
       h('div', { class: 'grow' },
-        h('div', { class: 'title' }, `${time} · ${m.timeS ? `${fmt(m.timeS)} s` : '–'} · ${amount}${m.ratio ? ` · 1:${fmt(m.ratio)}` : ''}`),
+        h('div', { class: 'title' }, `${time} · ${secs ? `${fmt(secs)} s` : '–'} · ${amount}${m.ratio ? ` · 1:${fmt(m.ratio)}` : ''}`),
         h('div', { class: 'sub' },
           [s.maxPressure ? t('shots.row.maxPressure', { v: fmt(s.maxPressure) }) : null, m.doseG ? t('shots.row.dose', { v: fmt(m.doseG) }) : null, s.script?.title || null, n.bean || null, s.no ? t('shots.row.no', { n: fmtInt(s.no) }) : null].filter(Boolean).join(' · '),
           n.rating ? h('span', { class: 'mini-stars', 'aria-label': t('shots.row.stars', { n: n.rating }) }, ` ${'★'.repeat(n.rating)}`) : null,

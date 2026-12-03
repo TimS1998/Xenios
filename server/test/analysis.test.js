@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Machine, buildScript, parseScript } from '../web/shared/machine-core.js';
 import { MemoryStore } from '../web/shared/emitter.js';
-import { targetCurve, shotMetrics, grindAdvice, profileSteps, dialIn, shotPhases, liveTimes, brewSeconds } from '../web/shared/shot-analysis.js';
+import { targetCurve, shotMetrics, grindAdvice, profileSteps, dialIn, shotPhases, liveTimes, shotSeconds, liveSeconds, shotTimeMode } from '../web/shared/shot-analysis.js';
 import { DEFAULTS } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
 
@@ -300,8 +300,10 @@ test('Bezugszeit ohne Vorbrühen, erster Tropfen, Standard-Dosis', () => {
   assert.equal(ph.brewMs, 22000);
   assert.equal(ph.firstDropMs, 10000);
   // gespeicherte Werte gehen vor, ohne Kurve gilt die Gesamtzeit
-  assert.equal(brewSeconds({ timeMs: 30000, brewMs: 23000 }), 23);
-  assert.equal(brewSeconds({ timeMs: 28000 }), 28);
+  assert.equal(shotSeconds({ timeMs: 30000, brewMs: 23000 }, 'brew'), 23);
+  assert.equal(shotSeconds({ timeMs: 28000 }, 'brew'), 28);
+  assert.equal(shotSeconds({ timeMs: 30000, brewMs: 23000 }, 'total'), 30);
+  assert.equal(shotSeconds({}, 'total'), null);
   // Standard-Dosis, wenn weder Mühle noch Eintrag
   const m = shotMetrics({ timeMs: 30000, weight: 36, doseDefaultG: 18 });
   assert.equal(m.ratio, 2);
@@ -310,6 +312,25 @@ test('Bezugszeit ohne Vorbrühen, erster Tropfen, Standard-Dosis', () => {
   // live: im Vorbrühen dessen Dauer, danach Bezugszeit ab Ende des Vorbrühens
   assert.deepEqual(liveTimes({ timeMs: 4000, curve: [[0, 2], [4, 2]] }), { pre: true, preS: 4, brewS: 0 });
   assert.deepEqual(liveTimes({ timeMs: 12000, curve: [[0, 2], [6, 9], [12, 9]] }), { pre: false, preS: 6, brewS: 6 });
+  // eingestellte Zeit: Gesamtzeit läuft durch, ohne Vorbrühen wie oben
+  assert.deepEqual(liveSeconds({ timeMs: 12000, curve: [[0, 2], [6, 9], [12, 9]] }, 'total'), { pre: false, s: 12 });
+  assert.deepEqual(liveSeconds({ timeMs: 4000, curve: [[0, 2], [4, 2]] }, 'brew'), { pre: true, s: 4 });
+  assert.deepEqual(liveSeconds({ timeMs: 12000, curve: [[0, 2], [6, 9], [12, 9]] }, 'brew'), { pre: false, s: 6 });
+});
+
+test('Angezeigte Zeit: global, je Tab, Einstell-Assistent bewertet die gezeigte Zeit', () => {
+  assert.equal(shotTimeMode(undefined), 'total', 'ab Werk Gesamtzeit');
+  assert.equal(shotTimeMode({ all: 'brew' }, 'home'), 'brew', 'Tab ohne eigene Wahl folgt global');
+  assert.equal(shotTimeMode({ all: 'brew', home: 'total' }, 'home'), 'total');
+  assert.equal(shotTimeMode({ all: 'brew', home: 'total' }, 'shots'), 'brew');
+  assert.equal(shotTimeMode({ all: 'brew', home: 'total' }), 'brew', 'ohne Tab: global');
+  // Nr. 345 aus Issue 14: 24,4 s gesamt, 7,1 s Vorbrühen, 17,3 s ohne
+  const shot = { endedAt: '2026-12-03T11:57:00.000Z', timeMs: 24400, preinfusionMs: 7100, brewMs: 17300, weight: 34, dose: { g: 19 } };
+  assert.equal(dialIn(shot, [], 'total'), null, '24,4 s: im Zeitfenster');
+  const a = dialIn(shot, [], 'brew');
+  assert.equal(a.dir, 'finer');
+  assert.match(a.text, /17,3 s/);
+  assert.equal(dialIn({ ...shot, notes: { taste: 'sour' } }, [], 'total').trail[0].timeS, 24.4, 'Verlauf mit der gezeigten Zeit');
 });
 
 test('Ausbeute: alter Waagenwert vor dem Tarieren zählt nicht (Bookoo an der DBL)', async () => {

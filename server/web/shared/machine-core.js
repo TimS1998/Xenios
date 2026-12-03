@@ -2,7 +2,7 @@
 // Läuft im Server (Node) und in der Android-App im Direkt-Modus (Browser): Speicher, Logger und fetch werden übergeben.
 import { Emitter, MemoryStore } from './emitter.js';
 import { logger } from './log.js';
-import { dialIn, STRENGTH, shotPhases, taredCurve, curveYield } from './shot-analysis.js';
+import { dialIn, STRENGTH, shotPhases, taredCurve, curveYield, shotSeconds, shotTimeMode, SHOT_TIME_MODES, SHOT_TIME_PLACES } from './shot-analysis.js';
 import { MACHINE_API, CLASSIC_SETTING_FIELDS, machineApiId, normalizeLive } from './machine-api.js';
 import { t, tRaw, locale, textEvent } from './i18n.js';
 
@@ -711,7 +711,7 @@ export class Machine extends Emitter {
       shot.no = (s.counters?.extractions ?? null) !== null ? s.counters.extractions + this._liveStarts.length : null;
       this._log(shot);
       this._event('shot', () => {
-        const parts = [`${fmt((shot.brewMs ?? timeMs) / 1000)} s`];
+        const parts = [`${fmt(shotSeconds(shot, shotTimeMode(this.shotTime)) ?? timeMs / 1000)} s`];
         if (shot.weight) parts.push(`${fmt(shot.weight)} g`);
         else if (shot.volumeMl) parts.push(`${fmt(shot.volumeMl, 0)} ml`);
         if (shot.maxPressure) parts.push(t('core.events.shotDone.maxPressure', { bar: fmt(shot.maxPressure) }));
@@ -861,7 +861,7 @@ export class Machine extends Emitter {
   }
 
   snapshot() {
-    return { ...this.state, api: this.apiId, shot: { ...this.state.shot, curve: this.state.shot.curve.slice(-120) } };
+    return { ...this.state, api: this.apiId, shotTime: this.shotTime, shot: { ...this.state.shot, curve: this.state.shot.curve.slice(-120) } };
   }
 
   // Bezugs-Protokoll: bis zu 2000 Einträge, Druckkurven nur für die neuesten 100 (Speicherplatz)
@@ -1048,12 +1048,24 @@ export class Machine extends Emitter {
     return Number.isFinite(v) && v >= 3 && v <= 40 ? v : null;
   }
 
-  shotSettings() {
-    return { minShotS: this.minShotMs / 1000, limits: MIN_SHOT_LIMITS, defaultMinShotS: MIN_SHOT_MS / 1000, defaultDoseG: this.defaultDoseG };
+  // Angezeigte Bezugszeit: global (all) und je Tab (home, shots; null = wie global), siehe shotTimeMode
+  get shotTime() {
+    const v = this.history.data.settings?.shotTime || {};
+    const ok = (x) => (SHOT_TIME_MODES.includes(x) ? x : null);
+    return { all: ok(v.all) || 'total', ...Object.fromEntries(SHOT_TIME_PLACES.map((p) => [p, ok(v[p])])) };
   }
 
-  setShotSettings({ minShotS, defaultDoseG } = {}) {
+  shotSettings() {
+    return { minShotS: this.minShotMs / 1000, limits: MIN_SHOT_LIMITS, defaultMinShotS: MIN_SHOT_MS / 1000, defaultDoseG: this.defaultDoseG, shotTime: this.shotTime };
+  }
+
+  setShotSettings({ minShotS, defaultDoseG, shotTime } = {}) {
     const next = { ...(this.history.data.settings || {}) };
+    if (shotTime !== undefined) {
+      const mode = (x, tab) => SHOT_TIME_MODES.includes(x) || (tab && x == null);
+      if (!mode(shotTime?.all, false) || !SHOT_TIME_PLACES.every((p) => mode(shotTime[p], true))) throw httpError(400, t('core.errors.shotTime'));
+      next.shotTime = { all: shotTime.all, ...Object.fromEntries(SHOT_TIME_PLACES.filter((p) => shotTime[p]).map((p) => [p, shotTime[p]])) };
+    }
     if (minShotS !== undefined) {
       const v = Number(minShotS);
       if (!Number.isFinite(v) || v < MIN_SHOT_LIMITS.min || v > MIN_SHOT_LIMITS.max) throw httpError(400, t('core.errors.minShotRange', { min: MIN_SHOT_LIMITS.min, max: MIN_SHOT_LIMITS.max }));
@@ -1130,7 +1142,7 @@ export class Machine extends Emitter {
       .slice(0, 5);
     const refs = list.filter((s) => s.notes?.reference && s !== shot && s.curve?.length > 1);
     const reference = (bean && refs.find((s) => s.notes.bean === bean)) || refs[0] || null;
-    return { shot, compare, reference, beans: this.listBeans(), advice: dialIn(shot, list.slice(i + 1, i + 60)), lastGrind: this._lastGrind(shot) };
+    return { shot, compare, reference, beans: this.listBeans(), advice: dialIn(shot, list.slice(i + 1, i + 60), shotTimeMode(this.shotTime, 'shots')), lastGrind: this._lastGrind(shot) };
   }
 
   // Vorschlag für die Bewertung: Abstand der Mühle (µm) am zugeordneten Mahlvorgang, sonst zuletzt notiert
@@ -1187,7 +1199,7 @@ export class Machine extends Emitter {
     else delete shot.notes;
     this.history.save();
     const i = this.history.data.shots.indexOf(shot);
-    return { shot, advice: dialIn(shot, this.history.data.shots.slice(i + 1, i + 60)) };
+    return { shot, advice: dialIn(shot, this.history.data.shots.slice(i + 1, i + 60), shotTimeMode(this.shotTime, 'shots')) };
   }
 
   // Mahlvorgang der Mühle dem Bezug zuordnen: der letzte erfolgreiche bis 20 min vor dem Start (Dosis, Rezept, Verhältnis).

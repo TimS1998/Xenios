@@ -10,7 +10,7 @@ import { liveHistory, SERIES, WINDOW_MS, onHistory } from '../live.js';
 import { TYPE_DE, TRIGGER_DE } from './grinder.js';
 import { careLeft } from './shots.js';
 import { ALERT_TEXT } from '../../shared/grinder-core.js';
-import { shotMetrics, scriptDuration, brewSeconds, liveTimes } from '../../shared/shot-analysis.js';
+import { shotMetrics, scriptDuration, shotSeconds, liveSeconds, shotTimeMode } from '../../shared/shot-analysis.js';
 import { t, locale } from '../../shared/i18n.js';
 
 // w: Spalten (0 = ganze Breite), h: Höhe in Zellen. Reihenfolge = Standardanordnung (schmal und breit gleich):
@@ -490,15 +490,16 @@ function shotTile({ wide, h: rows }) {
       const recent = !running && ls?.endedAt && !ls.estimated && Date.now() - Date.parse(ls.endedAt) < FINISHED_MS;
       if (!running && !recent) return { hidden: true };
       const curve = running ? m.shot.curve : ls.curve;
-      // Bezugszeit wie an der Xenia: ohne Vorbrühen; während des Vorbrühens dessen Dauer
-      const lt = running ? liveTimes(m.shot) : null;
-      const secs = running ? (lt.pre ? lt.preS : lt.brewS) : (brewSeconds(ls) || 0);
+      // Zeit wie für die Startseite eingestellt; ohne Vorbrühen zählt während des Vorbrühens dessen Dauer
+      const mode = shotTimeMode(m.shotTime, 'home');
+      const lt = running ? liveSeconds(m.shot, mode) : null;
+      const secs = running ? lt.s : (shotSeconds(ls, mode) || 0);
       chart.replaceChildren(shotChart(curve, { live: running, width: wide ? 560 : 320, height: Math.max(140, (wide ? 220 : 160) + extraH(rows) - CELL) }));
       const p = running ? m.pressure.pump : ls.maxPressure;
       const w = running ? m.scale.weight : ls.weight;
       const flow = running ? (m.scale.rate || m.flow.rate) : null;
       side.replaceChildren(
-        ring(lt?.pre ? 0 : secs / 30, `${fmt(secs, 0)} s`, lt?.pre ? t('home.shot.preinfusion') : null),
+        ring(lt?.pre && mode === 'brew' ? 0 : secs / 30, `${fmt(secs, 0)} s`, lt?.pre ? t('home.shot.preinfusion') : null),
         h('div', { class: 'dash-kpis' },
           kpi(running ? t('home.kpi.pressure') : t('home.kpi.maxPressure'), fmt(p), 'bar', 'pu'),
           kpi(t('home.kpi.weight'), w ? fmt(w) : running ? fmt(0) : '–', 'g', 'w'),
@@ -763,7 +764,7 @@ function lastShotTile({ wide }) {
       const ratio = met.ratio;
       const amount = met.yieldG ? [fmt(met.yieldG), 'g'] : ls.volumeMl ? [fmt(ls.volumeMl, 0), 'ml'] : ['–', ''];
       head.replaceChildren(
-        h('div', { class: 'dash-kpis' }, kpi(t('home.kpi.time'), fmt(met.timeS), 's'), kpi(t('home.kpi.amount'), amount[0], amount[1], 'w'),
+        h('div', { class: 'dash-kpis' }, kpi(t('home.kpi.time'), fmt(shotSeconds(ls, shotTimeMode(m.shotTime, 'home'))), 's'), kpi(t('home.kpi.amount'), amount[0], amount[1], 'w'),
           ratio ? kpi(t('home.kpi.ratio'), `1:${fmt(ratio)}`, '') : kpi(t('home.kpi.maxPressure'), fmt(ls.maxPressure), 'bar', 'pu')),
         ls.curve?.length > 1 ? null : h('p', { class: 'muted small' }, t('home.lastShot.noCurve')));
       curve = ls.curve?.length > 1 ? ls.curve : null;
@@ -833,15 +834,16 @@ function shotTimesTile() {
   const box = h('div', {});
   return {
     body: box,
-    update({ shots }) {
-      const list = shots.filter((s) => !s.estimated && brewSeconds(s) > 0).slice(0, 12).reverse();
+    update({ m, shots }) {
+      const mode = shotTimeMode(m?.shotTime, 'home');
+      const list = shots.filter((s) => !s.estimated && shotSeconds(s, mode) > 0).slice(0, 12).reverse();
       if (!list.length) {
         box.replaceChildren(h('div', { class: 'empty' }, t('home.shotTimes.none')));
         return {};
       }
-      const avg = list.reduce((a, s) => a + brewSeconds(s), 0) / list.length;
+      const avg = list.reduce((a, s) => a + shotSeconds(s, mode), 0) / list.length;
       box.replaceChildren(barChart(list.map((s, i) => ({
-        value: brewSeconds(s),
+        value: shotSeconds(s, mode),
         label: new Date(s.endedAt).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }),
         cls: i === list.length - 1 ? 'now' : '',
       })), { unit: 's' }));

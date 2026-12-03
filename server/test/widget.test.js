@@ -20,12 +20,17 @@ test('Widget-Daten: Verlauf, letzter Bezug, Tage, Zeiten, Pflege, laufender Bezu
   assert.equal(w.pump, 9);
   assert.equal(w.live.timeS, 14);
   assert.equal(w.live.title, 'Einfach');
-  assert.equal(w.lastShot.timeS, 24, 'Bezugszeit ohne Vorbrühen');
+  assert.equal(w.lastShot.timeS, 30, 'ab Werk Gesamtzeit');
   assert.equal(w.lastShot.ratio, 2);
   assert.equal(w.days.length, 7);
   assert.equal(w.days[6].count, 1, 'heute ein Bezug');
   assert.equal(w.days[5].count, 1, 'gestern ein Bezug');
-  assert.deepEqual(w.times.map((t) => t.s), [25, 24]);
+  assert.deepEqual(w.times.map((t) => t.s), [25, 30]);
+  // global „ohne Vorbrühen“: letzter Bezug, Zeiten und laufender Bezug (noch im Vorbrühen bis 4 bar bei 14 s)
+  const wb = widgetExtras({ m: { ...m, shotTime: { all: 'brew', home: 'total' } }, shots, now });
+  assert.equal(wb.lastShot.timeS, 24, 'Bezugszeit ohne Vorbrühen');
+  assert.deepEqual(wb.times.map((t) => t.s), [25, 24]);
+  assert.equal(wb.live.timeS, 0);
   assert.equal(w.care.daysSince, 3);
   assert.equal(w.care.items, undefined, 'ohne Aufgabenliste wie bisher');
   const tasks = [

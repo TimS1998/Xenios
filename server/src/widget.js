@@ -1,6 +1,6 @@
 // Daten für die Android-Widgets (GET /api/widget): Zustand, laufender und letzter Bezug, Bezüge der letzten Tage,
 // Bezugszeiten, Pflege und der Verlauf der letzten 10 Minuten. Kompakt gehalten (Widgets laden das oft).
-import { shotPhases, shotMetrics } from '../web/shared/shot-analysis.js';
+import { shotMetrics, shotSeconds, liveSeconds, shotTimeMode } from '../web/shared/shot-analysis.js';
 import { tRaw } from '../web/shared/i18n.js';
 
 const r1 = (v, d = 1) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10 ** d) / 10 ** d);
@@ -27,19 +27,20 @@ export function widgetExtras({ m, shots = [], maintenance = null, history = null
     pump: r1(m?.pressure?.pump), pumpSet: r1(m?.pressure?.pumpSet),
     gaugeStyle: null,
   };
+  // Zeiten wie global eingestellt (Gesamtzeit oder ohne Vorbrühen, siehe shotTimeMode)
+  const mode = shotTimeMode(m?.shotTime);
   // laufender Bezug (für „Espressomaschine groß“ während eines Bezugs)
   if (m?.shot?.running) {
     out.live = {
-      timeS: r1((m.shot.timeMs || 0) / 1000), pressure: r1(m.pressure?.pump), weight: r1(m.scale?.weight), rate: r1(m.scale?.rate || m.flow?.rate),
+      timeS: r1(liveSeconds(m.shot, mode).s), pressure: r1(m.pressure?.pump), weight: r1(m.scale?.weight), rate: r1(m.scale?.rate || m.flow?.rate),
       title: m.shot.script?.title ?? null, curve: thin(m.shot.curve, 60),
     };
   }
-  // letzter Bezug: Bezugszeit ohne Vorbrühen wie überall
+  // letzter Bezug
   const ls = shots[0] || m?.lastShot || null;
   if (ls) {
     const met = shotMetrics(ls);
-    const ph = shotPhases(ls);
-    out.lastShot = { at: Date.parse(ls.endedAt) || null, timeS: ph.brewMs ? r1(ph.brewMs / 1000) : null, yieldG: met.yieldG, ratio: met.ratio, maxPressure: ls.maxPressure ?? null, curve: thin(ls.curve, 70) };
+    out.lastShot = { at: Date.parse(ls.endedAt) || null, timeS: r1(shotSeconds(ls, mode)), yieldG: met.yieldG, ratio: met.ratio, maxPressure: ls.maxPressure ?? null, curve: thin(ls.curve, 70) };
   }
   // Bezüge pro Tag (7 Tage, ältester zuerst) und die letzten 12 Bezugszeiten
   const day = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -53,9 +54,8 @@ export function widgetExtras({ m, shots = [], maintenance = null, history = null
     return { label: names[new Date(start).getDay()], count: shots.filter((s) => day(Date.parse(s.endedAt)) === start).length };
   });
   out.times = shots.filter((s) => !s.estimated).slice(0, 12).reverse().map((s) => {
-    const ph = shotPhases(s);
     const t = new Date(Date.parse(s.endedAt));
-    return { label: `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}`, s: ph.brewMs ? r1(ph.brewMs / 1000, 0) : null };
+    return { label: `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}`, s: r1(shotSeconds(s, mode), 0) };
   }).filter((x) => x.s);
   if (maintenance?.backflush) {
     const b = maintenance.backflush;

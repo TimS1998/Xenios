@@ -151,7 +151,8 @@ function clipPts(c, tMax) {
 
 // curve: [[t_s, druck_bar, gewicht_g, ml], …]; live: Endpunkt markieren und Zeitachse mitwachsen lassen.
 // Für die Analyse: compare = frühere Kurven (blass), reference = Referenz-Bezug, target = Soll-Druck [[t, bar] | null, …].
-export function shotChart(curve, { width = 320, height = 150, live = false, minSeconds = 30, compare = [], reference = null, target = null } = {}) {
+// hot: eine der Vergleichskurven aus `compare`, die hervorgehoben wird (Auswahl in der Detailansicht)
+export function shotChart(curve, { width = 320, height = 150, live = false, minSeconds = 30, compare = [], hot = null, reference = null, target = null } = {}) {
   // Gewicht vor dem Tarieren der Waage (alter Wert zu Beginn) nicht zeichnen – es verzerrte die Gewichtsachse
   const clean = (c) => taredCurve(c || []).filter((p) => Array.isArray(p) && Number.isFinite(p[0]));
   const pts = clean(curve);
@@ -196,7 +197,9 @@ export function shotChart(curve, { width = 320, height = 150, live = false, minS
   return h('svg', { class: 'shot-chart', viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': t('home.charts.shot') },
     h('text', { x: 2, y: 9, class: 'lbl' }, 'bar'), h('text', { x: width - 2, y: 9, class: 'lbl', 'text-anchor': 'end' }, 'g'),
     ...grid,
-    ...compare.map(clean).map(clip).filter((c) => c.length > 1).map((c) => h('polyline', { class: 'cmp', points: lineOf(c, yP, 1) })),
+    // hervorgehobene Kurve zuletzt, damit sie über den anderen liegt
+    ...compare.map((c) => [clip(clean(c)), c === hot]).filter(([c]) => c.length > 1).sort((a, b) => a[1] - b[1])
+      .map(([c, isHot]) => h('polyline', { class: isHot ? 'cmp hot' : 'cmp', points: lineOf(c, yP, 1) })),
     reference && clip(clean(reference)).length > 1 ? h('polyline', { class: 'ref', points: lineOf(clip(clean(reference)), yP, 1) }) : null,
     ...targetLines.filter((s) => s.length > 1).map((s) => h('polyline', { class: 'target', points: s.map((p) => `${x(p[0]).toFixed(1)},${yP(p[1]).toFixed(1)}`).join(' ') })),
     pts.length > 1 ? h('polygon', { class: 'area', points: `${x(pts[0][0]).toFixed(1)},${yP(0)} ${line(yP, 1)} ${x(last[0]).toFixed(1)},${yP(0)}` }) : null,

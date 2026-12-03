@@ -42,6 +42,15 @@ export function setComponentHidden(id, hidden) {
   set('hiddenComponents', JSON.stringify([...s]));
 }
 
+// --- Frühere Bezüge, die im Vergleich der Detailansicht nicht gezeichnet werden (Bezugs-IDs, die neuesten 200) ---
+export const hiddenCompare = () => readSet('compareHidden');
+export function setCompareHidden(id, hidden) {
+  const s = hiddenCompare();
+  s.delete(String(id));
+  if (hidden) s.add(String(id));
+  set('compareHidden', JSON.stringify([...s].slice(-200)));
+}
+
 // --- Einschalten ohne Dampfkessel (gilt für Startseite, Dashboard und App-Shortcut „Ein“) ---
 // In der Android-App gilt die Einstellung auch für die Widgets: die App führt sie (Widget-Schalter ändern sie dort)
 export const noSteamOn = () => {
