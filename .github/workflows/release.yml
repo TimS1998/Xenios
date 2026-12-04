@@ -72,7 +72,7 @@ jobs:
           UPD=$(ls Xenios-*.apk | grep -v -- -ohne-Updater)
           MAN=$(ls Xenios-*-ohne-Updater.apk)
           cat > notes.md <<EOF
-          ## Android-App (ab Android 11)
+          ## Android-App (ab Android 7.1)
           Zwei Varianten derselben App. Eine unten herunterladen und auf dem Handy installieren:
 
           | Datei | Updates |
