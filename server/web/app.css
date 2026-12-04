@@ -95,6 +95,15 @@ svg.icon.s20 { width: 20px; height: 20px; }
   position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 4px;
   padding: calc(var(--sat) + 8px) 16px 8px; min-height: 64px; background: var(--surface);
 }
+/* Ausgeblendete Kopfleiste (Home, „Dieses Gerät“): oberhalb des Fensters, der Inhalt rückt an ihre Stelle; beim
+   Hereinholen (Wischen, Maus am Rand, Tastatur-Fokus) liegt sie über dem Inhalt. --topbar-h misst app.js. */
+.app.topbar-auto > .topbar {
+  margin-bottom: calc(var(--sat) - var(--topbar-h, 64px)); transform: translateY(-100%);
+  transition: transform .25s cubic-bezier(.2, 0, 0, 1);
+}
+.app.topbar-auto.topbar-peek > .topbar, .app.topbar-auto > .topbar:focus-within { transform: none; }
+@media (hover: hover) { .app.topbar-auto > .topbar:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .app.topbar-auto > .topbar { transition: none; } }
 .topbar-title { font-size: 18px; font-weight: 600; margin: 0; flex: 1; letter-spacing: .1px; }
 .topbar-actions { display: flex; gap: 4px; }
 .conn-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--outline); margin-left: 8px; transition: background .3s; }
@@ -1121,6 +1130,7 @@ details.fold[open] > summary { border-bottom: 1px solid var(--outline-variant); 
 .tgt-row { display: flex; align-items: center; gap: 4px; }
 .tgt-row .icon-btn { width: 34px; height: 34px; }
 .tgt-val { min-width: 76px; text-align: center; border: 0; background: none; font-size: 16px; font-weight: 600; color: var(--on-surface); padding: 4px; border-radius: var(--radius-s); }
+.cell-val { min-width: 64px; text-align: center; font-weight: 600; }
 
 /* Schalter-Ansicht als Render der ganzen Maschine (Farbe und Seite der Dampflanze aus den Server-Einstellungen) */
 .machine-svg.render, .machine-svg.render.dbl { max-width: 340px; }

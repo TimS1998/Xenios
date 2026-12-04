@@ -5,7 +5,7 @@ import { h, icon, fmt, fmtInt, ago, sheet, switchEl, snackbar, promptNumber } fr
 import { api, store, subscribe, hasGrinder, machineOn, scriptActive, isClassic, directMode } from '../api.js';
 import { isHidden, noSteamOn, setNoSteamOn, powerOnBody, onPrefs } from '../prefs.js';
 import { createGauge, ring, shotChart, barChart, targetBar, liveChart } from '../gauge.js';
-import { navigate, setTopActions, localStorageGet, localStorageSet } from '../app.js';
+import { navigate, setTopActions, setTopbarAuto, localStorageGet, localStorageSet } from '../app.js';
 import { liveHistory, SERIES, WINDOW_MS, onHistory } from '../live.js';
 import { TYPE_DE, TRIGGER_DE } from './grinder.js';
 import { careLeft } from './shots.js';
@@ -23,7 +23,7 @@ const TILES = {
   status: { get title() { return t('home.tiles.status.title'); }, icon: 'power', w: 2, h: 1, build: statusTile },
   gauges: { get title() { return t('home.tiles.gauges.title'); }, icon: 'thermo', w: 0, h: 2, get note() { return t('home.tiles.gauges.note'); }, build: gaugesTile },
   live: { get title() { return t('home.tiles.live.title'); }, icon: 'history', w: 0, h: 2, get note() { return t('home.tiles.live.note'); }, build: liveTile },
-  lastShot: { get title() { return t('home.tiles.lastShot.title'); }, icon: 'coffeeLine', w: 2, h: 2, build: lastShotTile, link: '/bezuege' },
+  lastShot: { get title() { return t('home.tiles.lastShot.title'); }, icon: 'coffeeLine', w: 2, h: 2, build: lastShotTile, link: lastShotLink },
   week: { get title() { return t('home.tiles.week.title'); }, icon: 'calendarBars', w: 1, h: 1, build: weekTile, link: '/bezuege' },
   shotTimes: { get title() { return t('home.tiles.shotTimes.title'); }, icon: 'timer', w: 1, h: 1, build: shotTimesTile, link: '/bezuege' },
   targets: { get title() { return t('home.tiles.targets.title'); }, icon: 'thermo', w: 1, h: 1, get note() { return t('home.tiles.targets.note'); }, build: targetsTile },
@@ -33,6 +33,12 @@ const TILES = {
   grinder: { get title() { return t('home.tiles.grinder.title'); }, icon: 'grinder', w: 1, h: 1, build: grinderTile, link: '/muehle' },
 };
 const GRINDER_TILES = new Set(['lastGrind', 'grinds', 'grinder']);
+// Letzter Bezug öffnet diesen Bezug (ohne Kennung, z. B. noch keiner: die Liste)
+function lastShotLink() {
+  const id = store.machine?.lastShot?.id;
+  return id ? `/bezuege/bezug?id=${encodeURIComponent(id)}` : '/bezuege';
+}
+const cache = { shots: [], maint: null };
 const KEY = 'dashboard';
 const LAYOUT_VERSION = 7; // 3: Breite/Höhe in Zellen; 7: neue Standardanordnung und spaltenweise Platzierung
 const FINISHED_MS = 20e3;   // so lange bleibt der Live-Bezug nach dem Ende stehen
@@ -41,7 +47,10 @@ const MAX_COL = 340;        // Höchstbreite einer Spalte: darüber bleibt das R
 const GAP = 12;
 const WIDTHS = () => [[1, t('home.customize.columns', { n: 1 })], [2, t('home.customize.columns', { n: 2 })], [3, t('home.customize.columns', { n: 3 })], [0, t('home.customize.fullWidth')]];
 const HEIGHTS = () => [1, 2, 3, 4].map((n) => [n, t('home.customize.height', { n })]);
-const CELL = 180;           // Höhe einer Zelle (px), wie --cell in app.css
+// Höhe einer Zelle (px), je Gerät einstellbar (--cell in app.css), damit alles auf einen Bildschirm passt
+const CELL = { def: 180, min: 100, max: 260, step: 10 };
+const clampCell = (v) => (Number.isFinite(Number(v)) ? Math.min(CELL.max, Math.max(CELL.min, Math.round(Number(v) / CELL.step) * CELL.step)) : CELL.def);
+let cellPx = CELL.def;
 // Mindesthöhe je Kachel in Zellen: wird bei jeder Anordnung für die aktuelle Breite gemessen (Inhalt bei 1 Zelle).
 // Bis dahin (oder für gerade ausgeblendete Kacheln wie den Live-Bezug) gelten diese Werte.
 const MIN_ROWS = { shot: 2, status: 2, live: 2 };
@@ -75,7 +84,7 @@ function loadLayout() {
     const old = Object.fromEntries(tiles.map((t) => [t.id, t]));
     tiles.splice(0, tiles.length, ...Object.keys(TILES).map((id) => ({ id, on: old[id]?.on !== false, w: TILES[id].w, h: TILES[id].h, ...(old[id]?.arr ? { arr: old[id].arr } : {}) })));
   }
-  return { tiles: shotFirst(tiles), keepAwake: Boolean(saved?.keepAwake) };
+  return { tiles: shotFirst(tiles), keepAwake: Boolean(saved?.keepAwake), hideTopbar: Boolean(saved?.hideTopbar), cell: saved?.cell == null ? CELL.def : clampCell(saved.cell) };
 }
 const saveLayout = (l) => localStorageSet(KEY, JSON.stringify({ ...l, v: LAYOUT_VERSION }));
 
@@ -141,7 +150,9 @@ export function packTiles(items, cols) {
 
 export function dashboardView(root) {
   let layout = loadLayout();
-  let shots = [];
+  // Stand vom letzten Öffnen: Pflege und Bezugs-Kacheln stehen gleich da und werden dann aufgefrischt
+  let shots = cache.shots;
+  let maint = cache.maint;
   let built = [];
   const grid = h('div', { class: 'dash stagger' });
   // Hinweis auf neue Firmware der Maschine (Server prüft die Mahlkönig-Seite); ausblendbar je Version
@@ -149,7 +160,7 @@ export function dashboardView(root) {
   // Spaltenzahl aus der verfügbaren Breite; Kacheln spannen über w Spalten (höchstens alle) und h Zellen
   let cols = 1;
   // Erst alle Kacheln auf 1 Zelle setzen und ihren Platzbedarf lesen (ein Layoutdurchgang, kein Zwischenbild),
-  // dann jede über max(gewählte Höhe, Mindesthöhe) Zellen spannen. Zellen sind fest CELL px hoch.
+  // dann jede über max(gewählte Höhe, Mindesthöhe) Zellen spannen. Zellen sind fest cellPx hoch.
   const place = () => {
     // Eine Spalte (Handy): alle Kacheln untereinander, jede so hoch wie ihr Inhalt; Breite/Höhe sind dann ohne Wirkung
     grid.classList.toggle('single', cols === 1);
@@ -173,7 +184,7 @@ export function dashboardView(root) {
     }
     for (const b of built) {
       if (b.el.hidden) continue;
-      minRows[b.id] = Math.min(4, Math.max(1, Math.ceil((b.el.scrollHeight + GAP) / (CELL + GAP))));
+      minRows[b.id] = Math.min(4, Math.max(1, Math.ceil((b.el.scrollHeight + GAP) / (cellPx + GAP))));
     }
     // dann fest platzieren (spaltenweise Abschnitte, siehe packTiles)
     const shown = built.filter((b) => !b.el.hidden);
@@ -247,11 +258,13 @@ export function dashboardView(root) {
 
   let firstBuild = true;
   function build() {
+    cellPx = layout.cell;
+    grid.style.setProperty('--cell', `${cellPx}px`);
     built = layout.tiles.filter((t) => t.on && tileVisible(t.id)).map((t) => {
       const def = TILES[t.id];
       const t0 = def.build({ wide: t.w !== 1, h: t.h, arr: t.arr, relayout: (fn) => relayout(fn) });
       const extra = h('span', { class: 'extra' });
-      const open = def.link ? () => navigate(def.link) : null;
+      const open = def.link ? () => navigate(typeof def.link === 'function' ? def.link() : def.link) : null;
       const el = h('section', {
         class: `tile${t.w !== 1 ? ' wide' : ''}${def.link ? ' clickable' : ''} t-${t.id}`,
         dataset: { h: String(t.h) },
@@ -295,12 +308,11 @@ export function dashboardView(root) {
     else refit();
   }
 
-  let maint = null;
-  async function loadShots() {
+  // Pflege und Bezüge getrennt laden: die kleine Pflege-Antwort wartet nicht auf die große Bezugsliste
+  function loadShots() {
     loadFirmware();
-    try { shots = (await api('/api/shots')).shots || []; } catch { /* nächster Versuch beim nächsten Bezug */ }
-    try { maint = await api('/api/maintenance'); } catch { maint = null; }
-    update();
+    api('/api/shots').then((r) => { shots = cache.shots = r.shots || []; update(); }, () => { /* nächster Versuch beim nächsten Bezug */ });
+    api('/api/maintenance').then((r) => { maint = cache.maint = r; update(); }, () => {});
   }
 
   // Nur mit Server (der Direkt-Modus kennt die Mahlkönig-Seite nicht)
@@ -396,6 +408,21 @@ export function dashboardView(root) {
       paint();
     };
     paint();
+    // Zeilenhöhe in Schritten: kleiner, damit alles auf einen Bildschirm passt (nur im Raster, nicht einspaltig)
+    const cellVal = h('span', { class: 'num cell-val' }, `${layout.cell} px`);
+    const cellDown = h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('home.customize.rowHeightDown') }, icon('more', 's20'));
+    const cellUp = h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('home.customize.rowHeightUp') }, icon('less', 's20'));
+    const stepCell = (d) => {
+      layout.cell = clampCell(layout.cell + d * CELL.step);
+      cellVal.textContent = `${layout.cell} px`;
+      cellDown.disabled = layout.cell <= CELL.min;
+      cellUp.disabled = layout.cell >= CELL.max;
+      changed();
+    };
+    cellDown.disabled = layout.cell <= CELL.min;
+    cellUp.disabled = layout.cell >= CELL.max;
+    cellDown.onclick = () => stepCell(-1);
+    cellUp.onclick = () => stepCell(1);
     // Wake Lock gibt es im Browser nur über HTTPS (bzw. localhost); in der Android-App immer
     const canWake = typeof window.XeniaApp?.keepScreenOn === 'function' || ('wakeLock' in navigator && window.isSecureContext);
     sheet(t('home.customize.title'), h('div', {},
@@ -406,8 +433,13 @@ export function dashboardView(root) {
       h('div', { class: 'section-title' }, t('home.customize.thisDevice')),
       h('div', { class: 'list' },
         canWake ? h('div', { class: 'list-item' }, h('span', { class: 'lead' }, icon('screen')), h('div', { class: 'grow' }, h('div', { class: 'title' }, t('home.customize.keepAwake')), h('div', { class: 'sub' }, t('home.customize.keepAwakeSub'))),
-          switchEl({ checked: layout.keepAwake, label: t('home.customize.keepAwake'), onChange: (on) => { layout.keepAwake = on; saveLayout(layout); setAwake(on); } })) : null),
-      h('button', { class: 'btn text wide', onclick: () => { const keep = layout.keepAwake; layout = loadLayoutDefaults(keep); changed(); } }, icon('refresh', 's18'), t('home.customize.reset'))));
+          switchEl({ checked: layout.keepAwake, label: t('home.customize.keepAwake'), onChange: (on) => { layout.keepAwake = on; saveLayout(layout); setAwake(on); } })) : null,
+        cols === 1 ? null : h('div', { class: 'list-item' }, h('span', { class: 'lead' }, icon('sort')), h('div', { class: 'grow' }, h('div', { class: 'title' }, t('home.customize.rowHeight')), h('div', { class: 'sub' }, t('home.customize.rowHeightSub'))),
+          h('div', { class: 'tgt-row' }, cellDown, cellVal, cellUp)),
+        h('div', { class: 'list-item' }, h('span', { class: 'lead' }, icon('up')), h('div', { class: 'grow' }, h('div', { class: 'title' }, t('home.customize.hideTopbar')), h('div', { class: 'sub' }, t('home.customize.hideTopbarSub'))),
+          switchEl({ checked: layout.hideTopbar, label: t('home.customize.hideTopbar'), onChange: (on) => { layout.hideTopbar = on; saveLayout(layout); setTopbarAuto(on); } }))),
+      // Einstellungen dieses Geräts (Bildschirm, Kopfleiste, Zeilenhöhe) bleiben beim Zurücksetzen der Kacheln
+      h('button', { class: 'btn text wide', onclick: () => { layout = loadLayoutDefaults(layout); changed(); } }, icon('refresh', 's18'), t('home.customize.reset'))));
   }
 
   let lastEnded = store.machine?.lastShot?.endedAt;
@@ -447,6 +479,7 @@ export function dashboardView(root) {
   sizes.observe(root); // Breite des Inhaltsbereichs (das Raster selbst ist ggf. schmaler)
   loadShots();
   if (layout.keepAwake) setAwake(true);
+  setTopbarAuto(layout.hideTopbar);
   return () => {
     disposed = true;
     sizes.disconnect();
@@ -457,11 +490,12 @@ export function dashboardView(root) {
     document.removeEventListener('visibilitychange', onVisibility);
     document.removeEventListener('visibilitychange', onVisible);
     setAwake(false);
+    setTopbarAuto(false);
   };
 }
 
-function loadLayoutDefaults(keepAwake) {
-  return { tiles: Object.keys(TILES).map((id) => ({ id, on: true, w: TILES[id].w, h: TILES[id].h })), keepAwake };
+function loadLayoutDefaults({ keepAwake, hideTopbar, cell }) {
+  return { tiles: Object.keys(TILES).map((id) => ({ id, on: true, w: TILES[id].w, h: TILES[id].h })), keepAwake, hideTopbar, cell };
 }
 
 function sizeSelect(options, value, label, onChange) {
@@ -474,8 +508,8 @@ function sizeSelect(options, value, label, onChange) {
 // --- Kacheln -----------------------------------------------------------------------
 // Jede Kachel: build({wide, h}) → { body, update(ctx) → {hidden?, extra?} }; ctx = { m: Maschine, g: Mühle|null, shots }
 
-// Zusätzliche Höhe für Diagramme in höheren Kacheln (eine Zelle = CELL px)
-const extraH = (h) => (Math.max(1, h || 1) - 1) * CELL;
+// Zusätzliche Höhe für Diagramme in höheren Kacheln (eine Zelle = cellPx)
+const extraH = (h) => (Math.max(1, h || 1) - 1) * cellPx;
 
 function shotTile({ wide, h: rows }) {
   const chart = h('div', { class: 'chart-box' });
@@ -494,7 +528,7 @@ function shotTile({ wide, h: rows }) {
       const mode = shotTimeMode(m.shotTime, 'home');
       const lt = running ? liveSeconds(m.shot, mode) : null;
       const secs = running ? lt.s : (shotSeconds(ls, mode) || 0);
-      chart.replaceChildren(shotChart(curve, { live: running, width: wide ? 560 : 320, height: Math.max(140, (wide ? 220 : 160) + extraH(rows) - CELL) }));
+      chart.replaceChildren(shotChart(curve, { live: running, width: wide ? 560 : 320, height: Math.max(140, (wide ? 220 : 160) + extraH(rows) - cellPx) }));
       const p = running ? m.pressure.pump : ls.maxPressure;
       const w = running ? m.scale.weight : ls.weight;
       const flow = running ? (m.scale.rate || m.flow.rate) : null;

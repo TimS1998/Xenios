@@ -203,7 +203,10 @@ export function syncAppBars() {
     const nav = document.querySelector('.navbar');
     const r = nav?.getBoundingClientRect();
     const navAtBottom = r && r.width >= window.innerWidth - 2 && Math.abs(r.bottom - window.innerHeight) < 3; // breite Xenia-Ansicht: Leiste links
-    const top = color(document.querySelector('.topbar')) || page;
+    // ausgeblendete Kopfleiste (setTopbarAuto): oben die Farbe der Seite
+    const app = $('app');
+    const barHidden = app?.classList.contains('topbar-auto') && !app.classList.contains('topbar-peek');
+    const top = (!barHidden && color(document.querySelector('.topbar'))) || page;
     document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', top));
     if (typeof window.XeniaApp?.setBars !== 'function') return;
     try { window.XeniaApp.setBars(top, (navAtBottom && color(nav)) || page); } catch { /* ältere App */ }
@@ -381,6 +384,45 @@ export function navigate(path, { replace = false } = {}) {
 export function setTopActions(...nodes) {
   $('topbar-actions').replaceChildren(...nodes.filter(Boolean));
 }
+
+// Kopfleiste ausgeblendet (Home, „Dieses Gerät“ – kleine Tablets an der Wand): Der Inhalt rückt nach oben. Wischen
+// nach unten (ganz oben auf der Seite) oder die Maus am oberen Rand holt die Leiste für einige Sekunden zurück;
+// Tippen daneben blendet sie gleich wieder aus.
+let topbarAuto = false;
+let peekTimer = 0;
+let swipe = null;
+const PEEK_MS = 5000;
+export function setTopbarAuto(on) {
+  topbarAuto = Boolean(on);
+  const app = $('app');
+  if (topbarAuto) app.style.setProperty('--topbar-h', `${document.querySelector('.app > .topbar').offsetHeight}px`);
+  app.classList.toggle('topbar-auto', topbarAuto);
+  if (!topbarAuto) peekTopbar(false);
+  syncAppBars();
+}
+function peekTopbar(on) {
+  const app = $('app');
+  clearTimeout(peekTimer);
+  if (on) peekTimer = setTimeout(() => peekTopbar(false), PEEK_MS);
+  if (app.classList.contains('topbar-peek') === on) return;
+  app.classList.toggle('topbar-peek', on);
+  syncAppBars();
+}
+window.addEventListener('touchstart', (e) => {
+  if (!topbarAuto) return;
+  if ($('app').classList.contains('topbar-peek') && !e.target.closest?.('.topbar')) peekTopbar(false);
+  const p = e.touches[0];
+  swipe = e.touches.length === 1 && window.scrollY <= 0 ? { x: p.clientX, y: p.clientY } : null;
+}, { passive: true });
+window.addEventListener('touchmove', (e) => {
+  if (!swipe) return;
+  const p = e.touches[0];
+  const dy = p.clientY - swipe.y;
+  if (dy > 40 && dy > 2 * Math.abs(p.clientX - swipe.x)) { swipe = null; peekTopbar(true); }
+}, { passive: true });
+window.addEventListener('pointermove', (e) => {
+  if (topbarAuto && e.pointerType === 'mouse' && e.clientY < 12) peekTopbar(true);
+}, { passive: true });
 export function setTabs(tabs, active, onSelect) {
   const el = $('tabs');
   if (!tabs) {

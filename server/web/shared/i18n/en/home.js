@@ -34,6 +34,12 @@ export default {
     thisDevice: 'This device',
     keepAwake: 'Keep screen on',
     keepAwakeSub: 'While Home is open',
+    hideTopbar: 'Hide top bar',
+    hideTopbarSub: 'Swipe down from the top to show it briefly',
+    rowHeight: 'Row height',
+    rowHeightSub: 'Smaller, to fit everything on one screen',
+    rowHeightDown: 'Decrease row height',
+    rowHeightUp: 'Increase row height',
     reset: 'Restore defaults',
   },
   // Kennzahlen in den Kacheln „Live-Bezug“, „Letzter Bezug“ und „Mühle heute“
