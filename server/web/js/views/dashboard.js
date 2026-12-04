@@ -48,8 +48,10 @@ const GAP = 12;
 const WIDTHS = () => [[1, t('home.customize.columns', { n: 1 })], [2, t('home.customize.columns', { n: 2 })], [3, t('home.customize.columns', { n: 3 })], [0, t('home.customize.fullWidth')]];
 const HEIGHTS = () => [1, 2, 3, 4].map((n) => [n, t('home.customize.height', { n })]);
 // Höhe einer Zelle (px), je Gerät einstellbar (--cell in app.css), damit alles auf einen Bildschirm passt
-const CELL = { def: 180, min: 100, max: 260, step: 10 };
+const CELL = { def: 180, min: 100, max: 260, step: 10, dense: 140 };
 const clampCell = (v) => (Number.isFinite(Number(v)) ? Math.min(CELL.max, Math.max(CELL.min, Math.round(Number(v) / CELL.step) * CELL.step)) : CELL.def);
+// Dichte der Kacheln (--d in app.css): 0 bei Standardhöhe und mehr, stufenlos bis 1 bei CELL.dense und weniger
+const density = (px) => Math.min(1, Math.max(0, (CELL.def - px) / (CELL.def - CELL.dense)));
 let cellPx = CELL.def;
 // Mindesthöhe je Kachel in Zellen: wird bei jeder Anordnung für die aktuelle Breite gemessen (Inhalt bei 1 Zelle).
 // Bis dahin (oder für gerade ausgeblendete Kacheln wie den Live-Bezug) gelten diese Werte.
@@ -164,6 +166,7 @@ export function dashboardView(root) {
   const place = () => {
     // Eine Spalte (Handy): alle Kacheln untereinander, jede so hoch wie ihr Inhalt; Breite/Höhe sind dann ohne Wirkung
     grid.classList.toggle('single', cols === 1);
+    grid.style.setProperty('--d', cols === 1 ? '0' : String(density(cellPx)));
     if (cols === 1) {
       for (const b of built) {
         b.el.style.setProperty('grid-column', '1 / -1');
@@ -842,7 +845,7 @@ function lastGrindTile() {
 }
 
 function weekTile() {
-  const box = h('div', {});
+  const box = h('div', { class: 'bar-fit' });
   return {
     body: box,
     update({ shots }) {
@@ -865,7 +868,7 @@ function weekTile() {
 }
 
 function shotTimesTile() {
-  const box = h('div', {});
+  const box = h('div', { class: 'bar-fit' });
   return {
     body: box,
     update({ m, shots }) {
@@ -887,7 +890,7 @@ function shotTimesTile() {
 }
 
 function grindsTile() {
-  const box = h('div', {});
+  const box = h('div', { class: 'bar-fit' });
   return {
     body: box,
     update({ g }) {

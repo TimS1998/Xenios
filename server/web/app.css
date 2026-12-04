@@ -746,6 +746,25 @@ code.fp { font: 11px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywh
 .seg-btn:disabled[aria-pressed="true"] { cursor: default; }
 .dash-control .ctl-row { display: flex; align-items: center; gap: 10px; }
 .dash-control .ctl-row > svg { color: var(--on-surface-variant); flex: none; }
+/* Dichte: Je kleiner die eingestellte Zeilenhöhe, desto enger die Kacheln (weniger Rand und Abstand, flachere
+   Bedienelemente), damit mehr in eine Zelle passt. --d läuft von 0 (Zeilenhöhe 180 px und mehr) bis 1 (140 px und
+   weniger); dashboard.js setzt es, einspaltig (Handy) immer 0. */
+.dash > .tile { padding: calc(14px - 4px * var(--d, 0)) calc(16px - 4px * var(--d, 0)) calc(16px - 6px * var(--d, 0)); }
+.dash .tile-head { margin-bottom: calc(10px - 4px * var(--d, 0)); }
+.dash-control, .dash-control .seg { gap: calc(6px - 2px * var(--d, 0)); }
+.dash-control .seg-btn, .dash-control > .btn.danger { height: calc(40px - 6px * var(--d, 0)); }
+.dash-control .ctl-row { margin: calc(-2px * var(--d, 0)) 0; }
+.dash .dash-kpis { gap: calc(8px - 3px * var(--d, 0)); margin-bottom: calc(8px - 4px * var(--d, 0)); }
+.dash .kpi { padding: calc(8px - 3px * var(--d, 0)) calc(10px - 2px * var(--d, 0)); }
+.dash .dash-meters { margin-top: calc(8px - 4px * var(--d, 0)); }
+.dash .dash-meter { margin-top: calc(6px - 3px * var(--d, 0)); }
+.dash .care-list { gap: calc(6px - 3px * var(--d, 0)); }
+.dash .tgt-row .icon-btn { width: calc(34px - 4px * var(--d, 0)); height: calc(34px - 4px * var(--d, 0)); }
+/* Balkendiagramme (Bezüge pro Tag, Bezugszeiten, Mahlgewichte) füllen die Kachelhöhe: lieber etwas flacher als eine
+   Zelle mehr, aber nicht unter 72 px (dann wird die Kachel höher). Einspaltig wie bisher nach Seitenverhältnis. */
+.dash .bar-fit { display: flex; flex-direction: column; min-height: 0; }
+.dash .bar-fit > .bar-chart { flex: 1 1 0; min-height: 72px; }
+.dash.single .bar-fit > .bar-chart { flex: none; }
 .dash > .tile > .tile-body { container-type: inline-size; }
 .gauges.four { grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0; }
 .gauges.four .gauge-title { font-size: 12px; }
