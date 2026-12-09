@@ -178,6 +178,8 @@ export default {
     recipeDose: 'Dosis im Rezept: 3 bis 40 g',
     recipeScript: 'Druckprofil: Skript-Nummer 10 bis 199',
     recipeScriptGone: 'Profil „{title}“ ist nicht mehr auf der Maschine',
+    noBeanProfile: 'Die aktive Bohne hat kein Druckprofil',
+    recipeHelperFailed: 'Hilfsskript „Xenios Rezept“ ließ sich nicht anlegen',
     cupSize: 'Taste muss „single“ oder „double“ sein',
     minShotRange: 'Mindestdauer muss zwischen {min} und {max} s liegen',
     shotPollRange: 'Abfrage beim Bezug muss zwischen {min} und {max} ms liegen',

@@ -356,6 +356,21 @@ const CUP_SIZES = ['single', 'double'];
 
 // Welche Taste hat den Bezug über die Waage beendet? Skript 7/8 sicher, eigenes Skript nie, sonst (Taste an der
 // Maschine) das Ziel nahe der Ausbeute.
+// Plausibilität eines Rezepts (Kaffeeregal), nur Hinweise: Verhältnis je Größe außerhalb 1:1 … 1:4, Einfach nicht
+// kleiner als Doppelt, Temperatur unter 85 °C. → [{ key: 'ratio', size, ratio } | { key: 'singleDose' | 'singleTarget' | 'temp' }]
+export function recipeWarnings(r) {
+  const out = [];
+  for (const [size, dose, target] of [['single', r?.singleDoseG, r?.singleG], ['double', r?.doseG, r?.targetG]]) {
+    if (!(dose > 0 && target > 0)) continue;
+    const ratio = target / dose;
+    if (ratio < 1 || ratio > 4) out.push({ key: 'ratio', size, ratio: Math.round(ratio * 10) / 10 });
+  }
+  if (r?.singleDoseG > 0 && r?.doseG > 0 && r.singleDoseG >= r.doseG) out.push({ key: 'singleDose' });
+  if (r?.singleG > 0 && r?.targetG > 0 && r.singleG >= r.targetG) out.push({ key: 'singleTarget' });
+  if (r?.tempC > 0 && r.tempC < 85) out.push({ key: 'temp' });
+  return out;
+}
+
 export function cupSize(shot, targets = {}) {
   const id = shot?.script?.id;
   if (id === 7 || id === 8) return targets[id === 7 ? 'single' : 'double'] > 0 ? (id === 7 ? 'single' : 'double') : null;

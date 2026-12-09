@@ -6,7 +6,7 @@
 import path from 'node:path';
 import net from 'node:net';
 // Alte Xenia (DBL): Xenios beantwortet die Abfragen der Mühle selbst und stoppt am Gewicht (gbs-dbl.js).
-import { buildScript, httpError } from './machine.js';
+import { buildScript, httpError, stopAtWeight, GBS_HELPER } from './machine.js';
 import { JsonStore } from './store.js';
 import { logger } from './log.js';
 import { DblBrew, DBL_DEFAULT_SCRIPT } from './gbs-dbl.js';
@@ -14,7 +14,7 @@ import { t } from '../web/shared/i18n.js';
 
 const log = logger('gbs');
 
-export const HELPER_NAME = 'Xenios GbS';
+export const HELPER_NAME = GBS_HELPER;
 const MAX_BODY = 4096;
 const HOLD_S = 30;
 
@@ -31,16 +31,7 @@ const PASS = new Set([
 // (56 s bei 0 bar). Wie in den Original-Beispielen deshalb erst Pumpe, 27 direkt vor „Pumpe aus“.
 // extend: letzte Druckstufe +30 s, damit 27 noch Gewicht sehen kann, statt nach fester Profilzeit.
 export function gbsSteps(steps, weight, { extend = true } = {}) {
-  const out = steps.filter((s) => s.op !== 27).map((s) => ({ op: s.op, args: [...(s.args || [])] }));
-  if (extend) {
-    const last = out.findLastIndex((s) => s.op === 4);
-    if (last >= 0) out.splice(last + 1, 0, { op: 4, args: [out[last].args[0], HOLD_S] });
-  }
-  const stop = { op: 27, args: [Math.round(weight)] };
-  const off = out.findLastIndex((s) => s.op === 6);
-  if (off >= 0) out.splice(off, 0, stop);
-  else out.push(stop);
-  return out;
+  return stopAtWeight(steps, weight, { extend, holdS: HOLD_S });
 }
 
 // Körper der Mühle: JSON-Text (bei jQuery-Art mit Formular-Content-Type), notfalls ID=9 als Formular
@@ -53,6 +44,9 @@ export function parseBody(text) {
     return Object.fromEntries(new URLSearchParams(text));
   }
 }
+
+// SYNC_FILTER der Mühle: Siebträger für eine oder zwei Tassen
+const FILTER_SIZE = { 1: 'single', 2: 'double' };
 
 const plainIp = (ip) => String(ip || '').replace(/^::ffff:/, '');
 
@@ -104,7 +98,7 @@ export class GbsProxy {
   // Ersatz für Skript 9 bereitstellen: { id, title, steps, weight } oder null (= Original-Skript 9)
   async plan() {
     const { scriptId, extend, lastGrind } = this.store.data;
-    const weight = Number(lastGrind?.weight);
+    const weight = this.targetWeight(lastGrind);
     if (!scriptId || !(weight >= 1 && weight <= 400)) return null;
     const src = await this.machine.readScript(scriptId).catch((e) => {
       throw new Error(t('server.gbs.scriptUnreadable', { id: scriptId, error: e.message }));
@@ -168,6 +162,29 @@ export class GbsProxy {
     return this.view();
   }
 
+  // Zielgewicht für den Drehknopf: das der aktiven Bohne (Kaffeeregal) passend zum Filter der Mühle (1 = Einfach,
+  // 2 = Doppelt), sonst das Getränkegewicht aus der Mühle
+  targetWeight(grind) {
+    const size = FILTER_SIZE[String(grind?.filter)];
+    const own = size ? this.machine.recipeTarget?.(size) : null;
+    return own > 0 ? own : Number(grind?.weight);
+  }
+
+  // brewratio an die neue Xenia (ihr Skript 9 stoppt daran): Zielgewicht der aktiven Bohne statt des Getränkegewichts
+  // der Mühle, im Format der Mühle
+  _brewRatioBody(text) {
+    const j = parseBody(text);
+    const w = this.targetWeight({ weight: Number(j.SYNC_BEVERAGE_WEIGHT), filter: j.SYNC_FILTER });
+    if (!Number.isFinite(w) || w === Number(j.SYNC_BEVERAGE_WEIGHT)) return text;
+    log.info(`Zielgewicht der aktiven Bohne: ${w} g statt ${j.SYNC_BEVERAGE_WEIGHT ?? '–'} g aus der Mühle`);
+    try {
+      JSON.parse(text);
+      return JSON.stringify({ ...j, SYNC_BEVERAGE_WEIGHT: w });
+    } catch {
+      return new URLSearchParams({ ...j, SYNC_BEVERAGE_WEIGHT: String(w) }).toString();
+    }
+  }
+
   // Mahlergebnis der Mühle (brewratio) merken: Zielgewicht für den nächsten Drehknopf
   _noteGrind(text) {
     const j = parseBody(text);
@@ -210,7 +227,7 @@ export class GbsProxy {
     try {
       if (this.emulating) return await this._emulate(key, p, text, type, send);
       if (key === 'POST /api/v2/brewratio') {
-        const r = await this.machine.client.raw('POST', p, text, type);
+        const r = await this.machine.client.raw('POST', p, this._brewRatioBody(text), type);
         this._noteGrind(text);
         if (this.store.data.scriptId) this.prepare();
         return send(r.status, r.type, r.body);
@@ -241,7 +258,7 @@ export class GbsProxy {
     const r = await this.machine.client.raw('POST', p, body, type || 'application/x-www-form-urlencoded; charset=UTF-8');
     const ok = r.status >= 200 && r.status < 300;
     if (ok) {
-      if (plan) this.machine.noteScript(plan.id, { title: `GbS: ${plan.title}`, steps: plan.steps });
+      if (plan) this.machine.noteScript(plan.id, { title: `GbS: ${plan.title}`, steps: plan.steps, profile: { id: this.store.data.scriptId, title: plan.title } });
       else this.machine.noteScript(9, { title: 'Grind-by-Sync', steps: null });
       if (plan) this.state.lastError = null;
     }
@@ -279,7 +296,7 @@ export class GbsProxy {
     const title = scriptId
       ? (await this.machine.scripts().catch(() => [])).find((s) => s.id === scriptId)?.title ?? t('server.gbs.scriptN', { id: scriptId })
       : this.machine.builtinScripts()[DBL_DEFAULT_SCRIPT] ?? t('server.gbs.scriptN', { id: DBL_DEFAULT_SCRIPT });
-    const weight = Number(lastGrind?.weight);
+    const weight = this.targetWeight(lastGrind);
     try {
       const r = await this.dbl.start({ scriptId: run, weight, title });
       if (r.repeat) return send(200, 'text/plain', '');

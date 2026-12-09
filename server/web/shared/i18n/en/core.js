@@ -178,6 +178,8 @@ export default {
     recipeDose: 'Recipe dose: 3 to 40 g',
     recipeScript: 'Pressure profile: script number 10 to 199',
     recipeScriptGone: 'Profile “{title}” is no longer on the machine',
+    noBeanProfile: 'The active bean has no pressure profile',
+    recipeHelperFailed: 'Could not create the helper script “Xenios Rezept”',
     cupSize: 'Button must be “single” or “double”',
     minShotRange: 'Minimum duration must be between {min} and {max} s',
     shotPollRange: 'Polling during a shot must be between {min} and {max} ms',

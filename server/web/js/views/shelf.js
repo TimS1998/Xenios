@@ -5,7 +5,8 @@ import { h, icon, fmt, fmtInt, ago, snackbar, sheet, confirmDialog, switchEl } f
 import { api, store, subscribe, machineOn } from '../api.js';
 import { navigate } from '../app.js';
 import { shotChart } from '../gauge.js';
-import { roastAge } from '../../shared/shot-analysis.js';
+import { roastAge, recipeWarnings } from '../../shared/shot-analysis.js';
+import { HELPER_SCRIPTS } from '../../shared/machine-core.js';
 import { t } from '../../shared/i18n.js';
 
 // Foto der Bohne verkleinern (JPEG, weißer Grund für Logos mit Transparenz): passt als data:-URL in die Bohnen-Liste
@@ -57,12 +58,20 @@ function beanFacts(b, { stock = true } = {}) {
 const hasProfile = (r) => r?.scriptId != null || Boolean(r?.scriptTitle);
 const profileName = (r) => r.scriptTitle || t('shots.beans.scriptN', { id: r.scriptId });
 
-// Rezept als Stichpunkte; machine = nur was an die Maschine geht (Zielgewicht, Temperatur, mit gbs das Profil)
+const grams = (g) => fmt(g, g % 1 ? 1 : 0);
+// Eine Größe kurz: „Doppelt 18 g → 36 g“, nur Dosis oder nur Ziel; machine = nur das Zielgewicht
+function sizePart(label, dose, target, machine) {
+  if (target != null && (machine || dose == null)) return t('shots.beans.recipeSizeTarget', { size: label, target: grams(target) });
+  if (machine || dose == null) return null;
+  return target != null ? t('shots.beans.recipeSizeBoth', { size: label, dose: grams(dose), target: grams(target) }) : t('shots.beans.recipeSizeDose', { size: label, dose: grams(dose) });
+}
+
+// Rezept als Stichpunkte; machine = nur was an die Maschine geht (Zielgewichte, Temperatur, mit gbs das Profil)
 function recipeParts(r, { machine = false, gbs = false } = {}) {
   if (!r) return [];
   return [
-    !machine && r.doseG != null ? t('shots.beans.recipeDose', { g: fmt(r.doseG, r.doseG % 1 ? 1 : 0) }) : null,
-    r.targetG != null ? t('shots.beans.recipeTarget', { g: fmtInt(r.targetG) }) : null,
+    sizePart(t('shots.beans.sizeSingle'), r.singleDoseG, r.singleG, machine),
+    sizePart(t('shots.beans.sizeDouble'), r.doseG, r.targetG, machine),
     r.tempC != null ? t('shots.beans.recipeTemp', { c: fmt(r.tempC, r.tempC % 1 ? 1 : 0) }) : null,
     !machine && r.grind ? t('shots.beans.recipeGrind', { grind: r.grind }) : null,
     hasProfile(r) && (!machine || gbs) ? t('shots.beans.recipeProfile', { title: profileName(r) }) : null,
@@ -70,14 +79,14 @@ function recipeParts(r, { machine = false, gbs = false } = {}) {
 }
 
 const PART = {
-  get targetG() { return t('shots.beans.partTarget'); }, get tempC() { return t('shots.beans.partTemp'); },
+  get singleG() { return t('shots.beans.partSingle'); }, get targetG() { return t('shots.beans.partTarget'); }, get tempC() { return t('shots.beans.partTemp'); },
   get scriptId() { return t('shots.beans.partProfile'); },
 };
 
 // Skripte der Maschine, die als Druckprofil taugen (eigene, 10–199); null = nicht lesbar
 async function machineProfiles() {
   try {
-    return (await api('/api/machine/scripts')).scripts.filter((s) => s.id >= 10 && s.id < 200);
+    return (await api('/api/machine/scripts')).scripts.filter((s) => s.id >= 10 && s.id < 200 && !HELPER_SCRIPTS.includes(s.title));
   } catch {
     return null;
   }
@@ -184,7 +193,7 @@ export function shelfView(root) {
         h('div', { class: 'row' }, icon('tune', 's18'), h('div', { class: 'grow' }, recipe.length ? recipe.join(' · ') : h('span', { class: 'muted' }, t('shots.beans.recipeNone')))),
         b.active && (toMachine.length || hasProfile(b.recipe)) ? h('div', { class: 'chips bean-stock-actions' },
           toMachine.length ? h('button', { class: 'chip', onclick: () => applyRecipe(b) }, icon('upload', 's18'), t('shots.beans.applyRecipe')) : null,
-          hasProfile(b.recipe) ? h('button', { class: 'chip', disabled: !machineOn(), onclick: () => startProfile(b) }, icon('play', 's18'), t('shots.beans.startProfile')) : null) : null),
+          hasProfile(b.recipe) ? h('button', { class: 'chip', disabled: !machineOn(), onclick: () => startProfile() }, icon('play', 's18'), t('shots.beans.startProfile')) : null) : null),
       refBlock(b),
       h('div', { class: 'row bean-actions' },
         b.active
@@ -214,14 +223,12 @@ export function shelfView(root) {
         h('button', { class: 'chip', onclick: openShot }, icon('open', 's18'), t('shots.beans.refOpen'))));
   }
 
-  // Druckprofil der aktiven Bohne jetzt starten (wie ein Skript unter Skripte)
-  async function startProfile(b) {
-    const list = await machineProfiles();
-    const hit = list && findProfile(list, b.recipe);
-    if (!hit) return snackbar(list ? t('shots.beans.profileGone', { title: profileName(b.recipe) }) : t('shots.beans.profileUnreadable'));
+  // Druckprofil der aktiven Bohne jetzt starten; mit Zielgewicht Doppelt im Rezept stoppt es dort
+  async function startProfile() {
     try {
-      await api(`/api/machine/scripts/${hit.id}/run`, { method: 'POST' });
-      snackbar(t('shots.scripts.started', { title: hit.title }), { action: t('shots.common.stop'), duration: 6000, onAction: async () => {
+      const r = await api('/api/beans/active/profile', { method: 'POST' });
+      const text = r.stopG ? t('shots.beans.profileStarted', { title: r.title, g: fmtInt(r.stopG) }) : t('shots.scripts.started', { title: r.title || profileName(beans.find((b) => b.active)?.recipe || {}) });
+      snackbar(text, { action: t('shots.common.stop'), duration: 6000, onAction: async () => {
         try {
           await api('/api/machine/scripts/stop', { method: 'POST' });
         } catch (e) {
@@ -332,6 +339,8 @@ export function shelfView(root) {
     const stock = h('input', { class: 'text', type: 'number', inputmode: 'numeric', min: 1, max: 5000, step: 1, value: existing?.stockG ?? '', placeholder: t('shots.beans.stockPlaceholder') });
     const r = existing?.recipe || {};
     const num = (value, min, max, step, aria) => h('input', { class: 'text', type: 'number', inputmode: 'decimal', min, max, step, value: value ?? '', 'aria-label': aria });
+    const singleDose = num(r.singleDoseG, 3, 40, 0.1, t('shots.beans.singleDoseLabel'));
+    const single = num(r.singleG, 1, 199, 1, t('shots.beans.singleTargetLabel'));
     const dose = num(r.doseG, 3, 40, 0.1, t('shots.beans.doseLabel'));
     const target = num(r.targetG, 1, 199, 1, t('shots.beans.targetLabel'));
     const temp = num(r.tempC, 60, 96, 0.1, t('shots.beans.tempLabel'));
@@ -394,8 +403,10 @@ export function shelfView(root) {
     // Werte des Referenz-Bezugs eintragen (nur was er kennt)
     const ref = existing?.reference;
     const fillFromRef = () => {
-      if (ref.doseG != null) dose.value = ref.doseG;
-      if (ref.targetG != null) target.value = ref.targetG;
+      // Referenz mit der Taste „Einfach“: deren Felder, sonst Doppelt
+      const [d, g] = ref.size === 'single' ? [singleDose, single] : [dose, target];
+      if (ref.doseG != null) d.value = ref.doseG;
+      if (ref.targetG != null) g.value = ref.targetG;
       if (ref.tempC != null) temp.value = ref.tempC;
       if (ref.grind) grind.value = ref.grind;
       if (hasProfile(ref)) {
@@ -405,6 +416,17 @@ export function shelfView(root) {
     };
     const refBtn = ref ? h('button', { type: 'button', class: 'btn text', onclick: () => { fillFromRef(); snackbar(t('shots.beans.refFilled')); } }, icon('profile', 's18'), t('shots.beans.refFill')) : null;
     if (fromRef && ref) fillFromRef();
+    // Plausibilität: Hinweise, Speichern geht trotzdem
+    const warnBox = h('div', { class: 'bean-warn small', role: 'status' });
+    const size = (k) => t(k === 'single' ? 'shots.beans.sizeSingle' : 'shots.beans.sizeDouble');
+    const val = (input) => (input.value === '' ? null : Number(input.value));
+    const checkRecipe = () => {
+      const w = recipeWarnings({ singleDoseG: val(singleDose), singleG: val(single), doseG: val(dose), targetG: val(target), tempC: val(temp) });
+      warnBox.replaceChildren(...w.map((x) => h('div', {}, icon('warn', 's16'),
+        x.key === 'ratio' ? t('shots.beans.warnRatio', { size: size(x.size), ratio: fmt(x.ratio) }) : t(`shots.beans.warn.${x.key}`))));
+    };
+    for (const input of [singleDose, single, dose, target, temp]) input.addEventListener('input', checkRecipe);
+    checkRecipe();
     // Foto: undefined = unverändert, null = entfernen, sonst die neue data:-URL
     let photo;
     const preview = h('div', { class: 'bean-photo-preview' });
@@ -438,7 +460,11 @@ export function shelfView(root) {
       h('div', { class: 'grid2 even' }, field(t('shots.beans.roastedAt'), roasted), field(existing?.stock ? t('shots.beans.size') : t('shots.beans.stock'), stock)),
       h('p', { class: 'small muted' }, existing?.stock ? t('shots.beans.sizeHint') : t('shots.beans.stockHint')),
       h('div', { class: 'row shelf-head' }, h('div', { class: 'section-title grow' }, t('shots.beans.recipe')), refBtn),
-      h('div', { class: 'grid2 even' }, field(t('shots.beans.doseLabel'), dose), field(t('shots.beans.targetLabel'), target), field(t('shots.beans.tempLabel'), temp), field(t('shots.beans.grindLabel'), grind)),
+      h('div', { class: 'grid2 even' },
+        field(t('shots.beans.singleDoseLabel'), singleDose), field(t('shots.beans.doseLabel'), dose),
+        field(t('shots.beans.singleTargetLabel'), single), field(t('shots.beans.targetLabel'), target),
+        field(t('shots.beans.tempLabel'), temp), field(t('shots.beans.grindLabel'), grind)),
+      warnBox,
       h('div', { class: 'field' }, h('span', {}, t('shots.beans.profileLabel')), h('div', { class: 'row bean-profile-row' }, profile, importBtn, profileFile)),
       profileNote,
       h('p', { class: 'small muted' }, t('shots.beans.recipeHint')),
@@ -454,7 +480,7 @@ export function shelfView(root) {
         const body = {
           name: name.value.trim(), roaster: roaster.value.trim(), roastedAt: roasted.value || null,
           stockG: stock.value === '' ? null : Number(stock.value), ...(photo !== undefined ? { photo } : {}),
-          recipe: { doseG: n(dose), targetG: n(target), tempC: n(temp), grind: grind.value.trim(), scriptId: cur.scriptId, scriptTitle: cur.scriptTitle },
+          recipe: { singleDoseG: n(singleDose), singleG: n(single), doseG: n(dose), targetG: n(target), tempC: n(temp), grind: grind.value.trim(), scriptId: cur.scriptId, scriptTitle: cur.scriptTitle },
           ...(existing ? { rename: existing.name } : {}),
         };
         const res = await api('/api/beans', { method: existing ? 'PUT' : 'POST', body });

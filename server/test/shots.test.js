@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Machine, DRIP } from '../web/shared/machine-core.js';
-import { shotMetrics, weightLine, thinCurve, cupSize, cupAdvice, CUP, beanStock, roastAge, ROAST, smoothCurve } from '../web/shared/shot-analysis.js';
+import { shotMetrics, weightLine, thinCurve, cupSize, cupAdvice, CUP, beanStock, roastAge, ROAST, smoothCurve, recipeWarnings } from '../web/shared/shot-analysis.js';
 import { MemoryStore } from '../web/shared/emitter.js';
 import { DEFAULTS } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
@@ -490,8 +490,8 @@ test('Kaffeeregal: Druckprofil im Rezept, Grind-by-Sync, Referenz-Bezug', async 
   const beans = m.listBeans({ refs: true });
   const ref = beans.find((b) => b.name === 'Kenia').reference;
   assert.equal(ref.id, 'r1');
-  assert.deepEqual({ doseG: ref.doseG, yieldG: ref.yieldG, targetG: ref.targetG, tempC: ref.tempC, grind: ref.grind, scriptId: ref.scriptId, scriptTitle: ref.scriptTitle },
-    { doseG: 18, yieldG: 36, targetG: 36, tempC: 93, grind: '240', scriptId: null, scriptTitle: 'Blooming' });
+  assert.deepEqual({ size: ref.size, doseG: ref.doseG, yieldG: ref.yieldG, targetG: ref.targetG, tempC: ref.tempC, grind: ref.grind, scriptId: ref.scriptId, scriptTitle: ref.scriptTitle },
+    { size: 'double', doseG: 18, yieldG: 36, targetG: 36, tempC: 93, grind: '240', scriptId: null, scriptTitle: 'Blooming' });
   assert.equal(ref.curve.length, 3);
   const b1 = beans.find((b) => b.name === 'Brasil').reference;
   assert.deepEqual([b1.scriptId, b1.scriptTitle, b1.curve, b1.tempC], [null, null, null, null], 'eingebautes Skript ist kein Profil');
@@ -505,6 +505,63 @@ test('Kaffeeregal: Druckprofil im Rezept, Grind-by-Sync, Referenz-Bezug', async 
   const kept = m.history.data.shots;
   assert.equal(kept.find((s) => s.id === 'r1').curve.length, 3);
   assert.equal(kept.find((s) => s.id === 'r2').curve, undefined);
+});
+
+test('Kaffeeregal: Einfach und Doppelt, Profil mit Stopp am Zielgewicht, Plausibilität', async () => {
+  const m = machine();
+  const writes = [];
+  m.switches = async () => ({});
+  m.setSwitches = async (b) => { writes.push(b); return { ok: true }; };
+  m.saveBean({ name: 'Kenia', recipe: { singleDoseG: 9, singleG: 19, doseG: 18, targetG: 38, scriptId: 15, scriptTitle: 'Slayer' } });
+  const r = await m.setActiveBean('Kenia');
+  assert.deepEqual(writes, [{ singleDoseG: 19, doubleDoseG: 38 }], 'beide Tasten in einem Aufruf');
+  assert.deepEqual(r.recipe, { applied: ['singleG', 'targetG'], failed: [] });
+  assert.deepEqual([m.recipeTarget('single'), m.recipeTarget('double'), m.recipeTarget(undefined)], [19, 38, null]);
+  // Dosis je Größe: Taste, sonst Gewicht nahe am Zielgewicht, sonst Doppelt
+  const now = new Date().toISOString();
+  const dose = (shot) => { m._log({ endedAt: now, timeMs: 25000, ...shot }); return m.history.data.shots[0].doseDefaultG; };
+  assert.deepEqual([dose({ id: 'a', script: { id: 7 } }), dose({ id: 'b', script: { id: 8 } }), dose({ id: 'c', weight: 20 }), dose({ id: 'd', weight: 37 }), dose({ id: 'e' })],
+    [9, 18, 9, 18, 18]);
+
+  // Profil starten: Kopie mit Stopp bei 38 g im Hilfsskript, das Profil selbst bleibt
+  const scripts = [{ id: 15, title: 'Slayer' }];
+  m.scripts = async () => scripts;
+  m.readScript = async (id) => ({ id, title: 'Slayer', steps: [{ op: 13, args: [] }, { op: 4, args: [6, 20] }, { op: 27, args: [50] }, { op: 6, args: [] }] });
+  const written = [];
+  m.writeScript = async ({ id, name, instruction }) => {
+    written.push({ id, name, instruction });
+    if (id === undefined) scripts.push({ id: 40, title: name });
+    return { ok: true };
+  };
+  const executed = [];
+  m.client = { post: async (p, b) => { executed.push([p, b]); return {}; } };
+  assert.deepEqual(await m.startBeanProfile(), { ok: true, id: 15, title: 'Slayer', stopG: 38 });
+  assert.deepEqual(written, [{ id: undefined, name: 'Xenios Rezept', instruction: '1;13;4 6000 20000;4 6000 30000;27 38;6;7;' }]);
+  assert.deepEqual(executed, [['/api/v2/scripts/execute', { ID: 40 }]]);
+  assert.deepEqual(m._pendingScript.profile, { id: 15, title: 'Slayer' });
+  await m.startBeanProfile();
+  assert.equal(written.length, 1, 'unverändert: nicht neu geschrieben');
+  // Ohne Zielgewicht Doppelt läuft das Profil selbst; ohne Profil gibt es nichts zu starten
+  const ran = [];
+  m.runScript = async (id) => { ran.push(id); return { ok: true }; };
+  m.saveBean({ name: 'Kenia', recipe: { singleG: 19, scriptId: 15, scriptTitle: 'Slayer' } });
+  assert.deepEqual(await m.startBeanProfile(), { ok: true, id: 15, stopG: null });
+  assert.deepEqual(ran, [15]);
+  m.saveBean({ name: 'Kenia', recipe: { doseG: 18 } });
+  await assert.rejects(m.startBeanProfile(), /kein Druckprofil/);
+
+  // Referenz aus einer Kopie (Hilfsskript): Profil und Größe des Bezugs
+  m._log({ id: 'ref', endedAt: now, timeMs: 27000, weight: 19, curve: [[0, 0, 0], [27, 9, 19]], cup: { size: 'single', targetG: 19 },
+    script: { id: 40, title: 'Slayer', profile: { id: 15, title: 'Slayer' } }, notes: { bean: 'Kenia', reference: true } });
+  const ref = m.listBeans({ refs: true })[0].reference;
+  assert.deepEqual([ref.size, ref.targetG, ref.scriptId, ref.scriptTitle], ['single', 19, 15, 'Slayer']);
+
+  // Plausibilität: nur Hinweise
+  assert.deepEqual(recipeWarnings({ singleDoseG: 9, singleG: 19, doseG: 18, targetG: 38, tempC: 93 }), []);
+  assert.deepEqual(recipeWarnings({ doseG: 18, targetG: 80 }), [{ key: 'ratio', size: 'double', ratio: 4.4 }]);
+  assert.deepEqual(recipeWarnings({ singleDoseG: 10, singleG: 9 }), [{ key: 'ratio', size: 'single', ratio: 0.9 }]);
+  assert.deepEqual(recipeWarnings({ singleDoseG: 18, doseG: 18, singleG: 40, targetG: 36, tempC: 70 }).map((w) => w.key), ['singleDose', 'singleTarget', 'temp']);
+  assert.deepEqual(recipeWarnings(null), []);
 });
 
 test('Kaffeeregal: Umstieg übernimmt die zuletzt notierte Bohne als aktive', () => {

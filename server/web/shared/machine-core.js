@@ -259,6 +259,26 @@ export function buildScript(steps) {
   return s + '7;';
 }
 
+// Hilfsskripte von Xenios auf der Maschine: keine eigenen Profile (die Auswahl im Kaffeeregal blendet sie aus)
+export const GBS_HELPER = 'Xenios GbS';
+export const RECIPE_HELPER = 'Xenios Rezept';
+export const HELPER_SCRIPTS = [GBS_HELPER, RECIPE_HELPER];
+
+// Profil mit Stopp beim Gewicht der Waage (Befehl 27) vor dem Pumpe-aus; eigene Stopps entfallen. extend hält den
+// letzten Druck noch holdS Sekunden, damit das Gewicht auch erreicht wird, wenn das Profil früher endet.
+export function stopAtWeight(steps, weight, { extend = true, holdS = 30 } = {}) {
+  const out = steps.filter((s) => s.op !== 27).map((s) => ({ op: s.op, args: [...(s.args || [])] }));
+  if (extend) {
+    const last = out.findLastIndex((s) => s.op === 4);
+    if (last >= 0) out.splice(last + 1, 0, { op: 4, args: [out[last].args[0], holdS] });
+  }
+  const stop = { op: 27, args: [Math.round(weight)] };
+  const off = out.findLastIndex((s) => s.op === 6);
+  if (off >= 0) out.splice(off, 0, stop);
+  else out.push(stop);
+  return out;
+}
+
 export const isScriptNameValid = (str) => /^(?! )[A-Za-z0-9\-_# ]{1,40}(?<! )$/.test(str);
 
 // Zeit-Codierungen der Firmware
@@ -635,7 +655,7 @@ export class Machine extends Emitter {
         s.lastFault = null;
         // Hat die App kurz vorher ein Skript gestartet, gehört es zu diesem Bezug (für die Zielkurve in der Analyse)
         const p = this._pendingScript;
-        if (p && Date.now() - p.at < 20e3) s.shot.script = { id: p.id, title: p.title ?? this.builtinScripts()[p.id] ?? null, steps: p.steps ?? null };
+        if (p && Date.now() - p.at < 20e3) s.shot.script = { id: p.id, title: p.title ?? this.builtinScripts()[p.id] ?? null, steps: p.steps ?? null, ...(p.profile ? { profile: p.profile } : {}) };
         this._pendingScript = null;
         this.kick(this.cfg.pollActiveMs);
       }
@@ -960,9 +980,10 @@ export class Machine extends Emitter {
     // Aktive Bohne (Kaffeeregal) eintragen: sie zieht den Bezug von ihrem Vorrat ab
     const active = h.activeBean ? (h.beans || []).find((b) => b.name === h.activeBean) : null;
     if (active && !shot.notes?.bean) shot.notes = { ...(shot.notes || {}), bean: active.name };
-    // Ohne Mühle und eigene Angabe gilt die Dosis aus dem Rezept der aktiven Bohne, sonst die Standard-Dosis – auch für
-    // nachträglich (über den Zähler) erfasste Bezüge
-    const defDose = active?.recipe?.doseG ?? this.defaultDoseG;
+    // Ohne Mühle und eigene Angabe gilt die Dosis aus dem Rezept der aktiven Bohne (Einfach oder Doppelt), sonst die
+    // Standard-Dosis – auch für nachträglich (über den Zähler) erfasste Bezüge
+    const r = active?.recipe;
+    const defDose = (r && recipeSize(shot, r) === 'single' ? r.singleDoseG : r?.doseG) ?? this.defaultDoseG;
     if (defDose && shot.doseDefaultG == null && shot.dose?.g == null && shot.notes?.doseG == null) shot.doseDefaultG = defDose;
     h.shots.unshift(shot);
     h.shots = h.shots.slice(0, 2000);
@@ -1234,22 +1255,70 @@ export class Machine extends Emitter {
   async _applyRecipe(r) {
     const applied = [];
     const failed = [];
-    const run = async (part, fn) => {
+    // parts: was ein Aufruf überträgt (Einfach und Doppelt gehen zusammen an die Tasten)
+    const run = async (parts, fn) => {
       try {
         const res = await fn();
-        if (res?.applied === false) failed.push({ part, error: t('core.errors.recipeNotApplied') });
-        else applied.push(part);
+        if (res?.applied === false) failed.push(...parts.map((part) => ({ part, error: t('core.errors.recipeNotApplied') })));
+        else applied.push(...parts);
       } catch (e) {
-        failed.push({ part, error: e.message });
+        failed.push(...parts.map((part) => ({ part, error: e.message })));
       }
     };
-    if (r.targetG != null) {
-      await run('targetG', () => this.setSwitches({ doubleDoseG: r.targetG }));
+    const sizes = [r.singleG != null ? 'singleG' : null, r.targetG != null ? 'targetG' : null].filter(Boolean);
+    if (sizes.length) {
+      await run(sizes, () => this.setSwitches({ ...(r.singleG != null ? { singleDoseG: r.singleG } : {}), ...(r.targetG != null ? { doubleDoseG: r.targetG } : {}) }));
       await this.switches().catch(() => null);
     }
-    if (r.tempC != null) await run('tempC', () => this.setTemperature(r.tempC));
-    if ((r.scriptId != null || r.scriptTitle) && this.profileTarget?.available()) await run('scriptId', async () => this.profileTarget.apply(await this._profileId(r)));
+    if (r.tempC != null) await run(['tempC'], () => this.setTemperature(r.tempC));
+    if ((r.scriptId != null || r.scriptTitle) && this.profileTarget?.available()) await run(['scriptId'], async () => this.profileTarget.apply(await this._profileId(r)));
     return { applied, failed };
+  }
+
+  _activeRecipe() {
+    const h = this.history.data;
+    return h.activeBean ? (h.beans || []).find((b) => b.name === h.activeBean)?.recipe ?? null : null;
+  }
+
+  // Zielgewicht der aktiven Bohne für Einfach oder Doppelt; null = keins im Rezept. Grind-by-Sync stoppt daran statt
+  // am Getränkegewicht aus der Mühle.
+  recipeTarget(size) {
+    const r = this._activeRecipe();
+    return (size === 'single' ? r?.singleG : size === 'double' ? r?.targetG : null) ?? null;
+  }
+
+  // Druckprofil der aktiven Bohne starten. Mit Zielgewicht Doppelt im Rezept läuft eine Kopie mit Stopp bei diesem
+  // Gewicht (Hilfsskript „Xenios Rezept“, wie bei Grind-by-Sync), sonst das Profil unverändert.
+  async startBeanProfile() {
+    const r = this._activeRecipe();
+    if (!r || (r.scriptId == null && !r.scriptTitle)) throw httpError(404, t('core.errors.noBeanProfile'));
+    const id = await this._profileId(r);
+    if (!(r.targetG > 0) || !this.features.scriptEditor) return { ...(await this.runScript(id)), id, stopG: null };
+    const src = await this.readScript(id);
+    if (!src.steps?.length) return { ...(await this.runScript(id)), id, stopG: null };
+    const steps = stopAtWeight(src.steps, r.targetG);
+    const helper = await this._recipeHelper(buildScript(steps));
+    this._lastAppAction = Date.now();
+    await this.client.post('/api/v2/scripts/execute', { ID: helper });
+    this.noteScript(helper, { title: src.title, steps, profile: { id, title: src.title } });
+    this._acted();
+    return { ok: true, id, title: src.title, stopG: r.targetG };
+  }
+
+  // Hilfsskript „Xenios Rezept“ mit diesem Ablauf; schreibt nur, wenn er sich geändert hat
+  async _recipeHelper(instruction) {
+    const h = this.history.data;
+    const known = h.recipeHelper;
+    const mine = (list) => list.filter((s) => s.title === RECIPE_HELPER);
+    const found = mine(await this.scripts());
+    let id = found.find((s) => s.id === known?.id)?.id ?? found.at(-1)?.id ?? null;
+    if (id !== null && known?.id === id && known.instruction === instruction) return id;
+    await this.writeScript({ id: id ?? undefined, name: RECIPE_HELPER, instruction });
+    if (id === null) id = mine(await this.scripts()).at(-1)?.id ?? null;
+    if (id === null) throw httpError(502, t('core.errors.recipeHelperFailed'));
+    h.recipeHelper = { id, instruction };
+    this.history.save();
+    return id;
   }
 
   // Skript-Nummer des Profils im Rezept. Liegt dort inzwischen ein anderes Skript (gelöscht, neu importiert), über den
@@ -1845,8 +1914,9 @@ export class Machine extends Emitter {
   }
 
   // Merken, damit der gleich erkannte Bezug weiß, welches Skript lief; Titel und Schritte kommen nach (Zielkurve)
-  noteScript(id, { title, steps } = {}) {
-    const pending = { id: Number(id), at: Date.now(), title, steps };
+  // profile: { id, title } des eigentlichen Profils, wenn eine Kopie läuft (Grind-by-Sync, Rezept mit Zielgewicht)
+  noteScript(id, { title, steps, profile } = {}) {
+    const pending = { id: Number(id), at: Date.now(), title, steps, profile };
     this._pendingScript = pending;
     if (steps) return;
     this.readScript(id).then((r) => { pending.title = title ?? (r.title || this.builtinScripts()[id] || null); pending.steps = r.steps; }).catch(() => {});
@@ -2258,7 +2328,7 @@ function beanRefs(shots) {
     const m = shotMetrics(s);
     out[name] = {
       id: s.id, endedAt: s.endedAt, timeS: m.totalS, yieldG: m.yieldG, doseG: m.doseG, ratio: m.ratio,
-      targetG: s.cup?.size === 'double' ? s.cup.targetG : null, tempC: Number.isFinite(s.groupSet) ? s.groupSet : null,
+      size: s.cup?.size ?? null, targetG: s.cup?.targetG ?? null, tempC: Number.isFinite(s.groupSet) ? s.groupSet : null,
       grind: s.notes.grind ?? (s.dose?.ddd != null ? String(s.dose.ddd) : null),
       // Grind-by-Sync startet ein Hilfsskript („GbS: Titel“): dann zählt nur der Titel des Profils
       ...refScript(s.script),
@@ -2268,9 +2338,17 @@ function beanRefs(shots) {
   return out;
 }
 function refScript(sc) {
+  if (sc?.profile) return { scriptId: sc.profile.id ?? null, scriptTitle: sc.profile.title ?? null };
+  // ältere Grind-by-Sync-Bezüge: nur der Titel „GbS: Profil“
   const gbs = /^GbS: /.test(sc?.title || '');
   if (!sc || (!gbs && !(sc.id >= 10))) return { scriptId: null, scriptTitle: null };
   return { scriptId: gbs ? null : sc.id, scriptTitle: sc.title ? sc.title.replace(/^GbS: /, '') : null };
+}
+// Einfach oder Doppelt für die Dosis aus dem Rezept: Taste (Skript 7/8), sonst Gewicht nahe am Zielgewicht; sonst Doppelt
+function recipeSize(shot, r) {
+  const id = shot.script?.id;
+  if (id === 7 || id === 8) return id === 7 ? 'single' : 'double';
+  return cupSize({ weight: shot.weight }, { single: r.singleG, double: r.targetG }) || 'double';
 }
 function cleanBean(v) {
   const s = String(v ?? '').trim().replace(/[\u0000-\u001f]/g, '').slice(0, 60);
@@ -2290,6 +2368,8 @@ function cleanRecipe(v) {
   };
   num('doseG', 3, 40, 1, t('core.errors.recipeDose'));
   num('targetG', 1, 199, 0, t('core.errors.weightRange'));
+  num('singleDoseG', 3, 40, 1, t('core.errors.recipeDose'));
+  num('singleG', 1, 199, 0, t('core.errors.weightRange'));
   num('tempC', 60, 96, 1, t('core.errors.groupTempRange'));
   const grind = String(v.grind ?? '').trim().replace(/[\u0000-\u001f]/g, '').slice(0, 12);
   if (grind) out.grind = grind;

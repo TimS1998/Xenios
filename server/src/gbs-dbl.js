@@ -145,7 +145,7 @@ export class DblBrew {
       this.brew = null;
       throw e;
     }
-    this.machine.noteScript(scriptId, { title: `GbS: ${title}` });
+    this.machine.noteScript(scriptId, { title: `GbS: ${title}`, ...(scriptId >= 10 ? { profile: { id: scriptId, title } } : {}) });
     this.brew.at = this.now(); // Bezugszeit ab dem angenommenen Start, wie bei der Xenia
     log.info(`Drehknopf: „${title}“ (Skript ${scriptId}) an der DBL gestartet, Stopp bei ${target} g`);
     return { repeat: false };
