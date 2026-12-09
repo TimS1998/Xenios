@@ -176,6 +176,7 @@ export default {
     recipeNotApplied: 'Die Maschine hat den Wert nicht übernommen',
     restRange: 'Rest muss zwischen 0 und 5000 g liegen',
     recipeDose: 'Dosis im Rezept: 3 bis 40 g',
+    recipeTime: 'Zielzeit: 10 bis 80 s',
     recipeScript: 'Druckprofil: Skript-Nummer 10 bis 199',
     recipeScriptGone: 'Profil „{title}“ ist nicht mehr auf der Maschine',
     noBeanProfile: 'Die aktive Bohne hat kein Druckprofil',

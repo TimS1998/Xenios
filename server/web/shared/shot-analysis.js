@@ -149,6 +149,37 @@ export function shotYield(shot) {
   return curve ?? stored;
 }
 
+// Zeitpunkt (s), zu dem der Bezug `weight` g erreichte. Für Grind-by-Sync: Stoppt der Bezug am Zielgewicht der Bohne,
+// lernt die Mühle aus der Zeit bis zum Zielgewicht ihres eigenen Rezepts. Gezählt wird bis zum Pumpenstopp (Druck
+// unter 0,5 bar), Nachtropfen nicht. Zwischen zwei neuen Werten der Waage (etwa alle 2 s) linear; blieb der Bezug
+// darunter, aus dem Durchfluss der letzten rateS Sekunden hochgerechnet, höchstens maxExtraS weiter. null, wenn die
+// Kurve es nicht hergibt (keine Waage, kaum Durchfluss, Gewicht schon beim ersten Wert erreicht).
+export function timeAtWeight(curve, weight, { rateS = 3, maxExtraS = 15 } = {}) {
+  if (!(weight > 0)) return null;
+  const c = taredCurve(curve).filter((p) => Array.isArray(p) && Number.isFinite(Number(p[0])));
+  let stop = c.length - 1;
+  while (stop > 0 && c[stop][1] != null && Number(c[stop][1]) < 0.5) stop--;
+  const pts = [];
+  for (const p of c.slice(0, stop + 1)) {
+    const w = p[2] == null ? NaN : Number(p[2]);
+    if (Number.isFinite(w) && w !== pts.at(-1)?.[1]) pts.push([Number(p[0]), w]);
+  }
+  const i = pts.findIndex((p) => p[1] >= weight);
+  if (i === 0 || pts.length < 2) return null;
+  if (i > 0) {
+    const [t0, w0] = pts[i - 1];
+    const [t1, w1] = pts[i];
+    return t0 + ((weight - w0) / (w1 - w0)) * (t1 - t0);
+  }
+  const [tE, wE] = pts.at(-1);
+  const from = pts.find((p) => p[0] >= tE - rateS);
+  if (tE - from[0] < 1) return null;
+  const rate = (wE - from[1]) / (tE - from[0]);
+  if (!(rate >= 0.3)) return null;
+  const extra = (weight - wE) / rate;
+  return extra <= maxExtraS ? tE + extra : null;
+}
+
 // Kurve auf höchstens n Punkte ausdünnen (gleichmäßig über den ganzen Bezug, erster und letzter bleiben)
 export function thinCurve(curve, n) {
   if (!Array.isArray(curve) || curve.length <= n) return curve;
@@ -368,6 +399,28 @@ export function recipeWarnings(r) {
   if (r?.singleDoseG > 0 && r?.doseG > 0 && r.singleDoseG >= r.doseG) out.push({ key: 'singleDose' });
   if (r?.singleG > 0 && r?.targetG > 0 && r.singleG >= r.targetG) out.push({ key: 'singleTarget' });
   if (r?.tempC > 0 && r.tempC < 85) out.push({ key: 'temp' });
+  return out;
+}
+
+// Rezept für die Mühle (Mahlkönig E64 WS, „Weight based“) aus dem Rezept einer Bohne, je Größe: Mahlgewicht = Dosis,
+// Getränkegewicht = Zielgewicht, Bezugszeit = Zielzeit (Grind-by-Sync mahlt darauf hin), Mahlgrad = Scheibenabstand in
+// µm (ganze Zahl im Feld „Mahlgrad“, 0–400). missing: Pflichtwerte, die fehlen.
+export const GRINDER_DDD_MAX = 400;
+export function grinderRecipe(r, size) {
+  const single = size === 'single';
+  const pos = (v) => (Number(v) > 0 ? Number(v) : null);
+  const m = String(r?.grind ?? '').match(/\d+([.,]\d+)?/);
+  const um = m && !m[1] ? Number(m[0]) : null;
+  const out = {
+    size,
+    grindWeightG: pos(single ? r?.singleDoseG : r?.doseG),
+    brewWeightG: pos(single ? r?.singleG : r?.targetG),
+    brewTimeS: pos(r?.timeS),
+    coarseness: um !== null && um <= GRINDER_DDD_MAX ? um : null,
+    tempC: pos(r?.tempC),
+  };
+  out.ratio = out.grindWeightG && out.brewWeightG ? Math.round((out.brewWeightG / out.grindWeightG) * 10) / 10 : null;
+  out.missing = ['grindWeightG', 'brewWeightG', 'brewTimeS', 'coarseness'].filter((k) => out[k] === null);
   return out;
 }
 

@@ -172,6 +172,28 @@ test('Kaffeeregal: Zielgewicht der aktiven Bohne je Filter statt Gewicht der Mü
   app.machine.deleteBean('Kenia');
 });
 
+test('Kaffeeregal: Mühle bekommt die Zeit bis zu ihrem eigenen Zielgewicht', async () => {
+  app.machine.saveBean({ name: 'Kenia', recipe: { targetG: 38 } });
+  await app.machine.setActiveBean('Kenia', { apply: false });
+  app.gbs.setChoice({ scriptId: null });
+  await grinder('POST', '/api/v2/brewratio', { SYNC_BEVERAGE_WEIGHT: 30, SYNC_FILTER: '2' });
+  assert.equal((await grinder('POST', '/api/v2/scripts/execute', { ID: 9 })).status, 200);
+  // Wie die Mühle den Bezug abfragen, bis sie Status 4 sieht
+  let done = null;
+  assert.ok(await until(async () => {
+    const m = JSON.parse((await grinder('GET', '/api/v2/mako')).text);
+    if (m.MA_STATUS === 4) done = m;
+    return done;
+  }, 15000), 'Status 4 gesehen');
+  const real = xenia.state.extractionMs;
+  assert.ok(xenia.state.scale >= 36, `Bezug lief bis zum Ziel der Bohne (${xenia.state.scale} g)`);
+  assert.ok(done.REAL_EXTRACTION_TIME_MS < real - 1000, `${done.REAL_EXTRACTION_TIME_MS} ms statt ${real} ms`);
+  assert.equal(app.gbs.view().lastTime.grinderW, 30);
+  assert.ok(await until(() => xenia.state.MA_STATUS === 1));
+  await app.machine.setActiveBean(null);
+  app.machine.deleteBean('Kenia');
+});
+
 test('Profil fehlt: Rückfall auf Skript 9', async () => {
   app.gbs.setChoice({ scriptId: 99 });
   assert.equal((await grinder('POST', '/api/v2/scripts/execute', { ID: 9 })).status, 200);

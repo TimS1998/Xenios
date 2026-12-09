@@ -372,10 +372,21 @@ export default {
     unpinned: 'Zertifikat vergessen',
   },
   // Mühle → Grind-by-Sync-Vermittler
+  // Mahlkönig-Cloud: Rezepte aus dem Kaffeeregal an die Mühle senden
+  cloud: {
+    card: 'Mahlkönig-Cloud (Rezepte)',
+    hint: 'Rezepte aus dem Kaffeeregal direkt als Cloud-Rezept an die Mühle senden: anlegen, veröffentlichen und auf einen Platz legen. Xenios nutzt dafür dieselbe Schnittstelle wie das Web-Dashboard admin.sync.mahlkoenig.com. Sie ist nicht offiziell und kann sich ändern.',
+    account: 'Mit einem Business-Konto klappt es. Ob ein normales Konto aus der Mahlkönig-App reicht, zeigt der Test.',
+    email: 'E-Mail des Mahlkönig-Kontos',
+    password: 'Passwort des Mahlkönig-Kontos',
+    store: 'Store-Nummer',
+    storeAuto: 'automatisch (Store der E64 WS)',
+    stored: 'Das Passwort liegt verschlüsselt auf dem Server und geht nur an sync.mahlkoenig.com.',
+  },
   gbs: {
     card: 'Grind-by-Sync mit Druckprofilen',
     hintClassic: 'Alte Xenia: Xenios gibt sich der Mühle gegenüber als neue Xenia aus. Der Drehknopf startet den Bezug an der DBL, und Xenios stoppt ihn am Zielgewicht des Mühlenrezepts – gemessen von der Bluetooth-Waage an der Xenia. Ohne verbundene Waage startet der Drehknopf nichts.',
-    hint: 'Xenios gibt sich der Mühle gegenüber als Xenia aus und reicht alles an die echte Xenia weiter. Nur der Start per Drehknopf wird gegen das unter Skripte gewählte Profil getauscht; es stoppt wie das Original beim Zielgewicht des Mühlenrezepts.',
+    hint: 'Xenios gibt sich der Mühle gegenüber als Xenia aus und reicht alles an die echte Xenia weiter. Nur der Start per Drehknopf wird gegen das unter Skripte gewählte Profil getauscht; es stoppt wie das Original beim Zielgewicht des Mühlenrezepts. Hat die aktive Bohne ein eigenes Zielgewicht, stoppt es dort, und die Mühle bekommt die Zeit bis zum Gewicht ihres Rezepts, damit sie richtig nachstellt.',
     proxy: 'Vermittler',
     proxySub: 'Unverschlüsselt und ohne Anmeldung, aber nur für die IP der Mühle',
     grinderIp: 'IP der Mühle',

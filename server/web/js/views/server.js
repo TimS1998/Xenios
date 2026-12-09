@@ -113,7 +113,7 @@ export const serverPage = (part) => (root) => {
   const value = (p) => (p in dirty ? dirty[p] : data.values[p]);
   function change(p, v) {
     const orig = data.values[p];
-    if (JSON.stringify(v) === JSON.stringify(orig) || (p === 'grinder.password' && v === '')) delete dirty[p];
+    if (JSON.stringify(v) === JSON.stringify(orig) || (data.secrets[p] !== undefined && v === '')) delete dirty[p];
     else dirty[p] = v;
     savebar.hidden = Object.keys(dirty).length === 0;
   }
@@ -325,7 +325,18 @@ export const serverPage = (part) => (root) => {
             h('code', { class: 'fp' }, s.grinderPin || t('settings.grinder.certNone'))),
           s.grinderPin ? h('button', { class: 'btn text', onclick: unpin }, t('settings.grinder.forget')) : null),
         toggle(t('settings.grinder.dbDownload'), t('settings.grinder.dbDownloadSub'), 'grinder.allowDatabaseDownload')) : null);
-    if (!value('grinder.enabled')) return [grinder];
+    // Mahlkönig-Cloud: unabhängig von der Verbindung zur Mühle im Heimnetz
+    const [cTest, cBox] = probeButton('mahlkoenig', () => ({ email: value('mahlkoenig.email'), password: dirty['mahlkoenig.password'] || '', storeId: value('mahlkoenig.storeId') }));
+    const cloud = card(t('settings.cloud.card'), 'cloud',
+      h('p', { class: 'small muted' }, t('settings.cloud.hint')),
+      h('p', { class: 'small muted' }, t('settings.cloud.account')),
+      h('div', { class: 'field-row' }, text(t('settings.cloud.email'), 'mahlkoenig.email', { type: 'email', autocomplete: 'off' }), cTest),
+      cBox,
+      gap(),
+      text(t('settings.cloud.password'), 'mahlkoenig.password', { type: 'password', placeholder: data.secrets['mahlkoenig.password'] ? t('settings.grinder.passwordStored') : t('settings.grinder.passwordUnset'), parse: (v) => v, autocomplete: 'new-password' }),
+      text(t('settings.cloud.store'), 'mahlkoenig.storeId', { type: 'number', placeholder: t('settings.cloud.storeAuto'), parse: (v) => (v.trim() ? Number(v) : null), format: (v) => (v == null ? '' : String(v)) }),
+      h('p', { class: 'small muted' }, t('settings.cloud.stored')));
+    if (!value('grinder.enabled')) return [grinder, cloud];
 
     const urlIp = (() => {
       try {
@@ -350,7 +361,7 @@ export const serverPage = (part) => (root) => {
           h('li', {}, t('settings.gbs.step3')),
           h('li', {}, t('settings.gbs.step4'))),
         h('p', { class: 'small muted' }, t('settings.gbs.back'))));
-    return [grinder, gbs];
+    return [grinder, gbs, cloud];
   }
 
   // Von unterwegs (Cloudflare-Tunnel): ein Schalter, alles Weitere nur, solange er an ist

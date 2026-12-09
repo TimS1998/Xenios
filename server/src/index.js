@@ -20,6 +20,7 @@ import { Grinder } from './grinder.js';
 import { Scheduler, scheduleActions } from './schedule.js';
 import { Wake } from './wake.js';
 import { GbsProxy, gbsRoutes } from './gbs.js';
+import { SyncCloud, cloudRoutes } from './mahlkoenig.js';
 import { JsonStore } from './store.js';
 import { securityHeaders, sendJson, readJson, readBuffer, makeStatic } from './http-util.js';
 import { packBackup, applyBackupFiles, refreshLiveConfig, BACKUP_MAX } from './backup.js';
@@ -79,6 +80,7 @@ export function createApp(cfg, hooks = {}) {
   const machine = new Machine(cfg);
   const grinder = new Grinder(cfg, { pinStore: new JsonStore(path.join(cfg.dataDir, 'grinder-pin.json'), {}) });
   const gbs = new GbsProxy(cfg, machine);
+  const cloud = new SyncCloud(cfg, hooks.cloudFetch ? { fetchImpl: hooks.cloudFetch } : {});
   // Rezept einer Bohne (Kaffeeregal): ihr Druckprofil wird das Profil für den Drehknopf der Mühle
   machine.profileTarget = { available: () => Boolean(cfg.gbs.enabled), apply: async (scriptId) => gbs.setChoice({ scriptId }) };
   const serveStatic = makeStatic(path.join(ROOT, 'web'));
@@ -173,10 +175,11 @@ export function createApp(cfg, hooks = {}) {
     firmware.stop();
     clearInterval(careTimer);
     gbs.store.flush();
+    cloud.store.flush();
     for (const s of streams) s.end();
   }
 
-  const stores = [sessions.store, machine.history, scheduler.store, wake.store, gbs.store, push.store, grinder.pinStore, firmware.store].filter(Boolean);
+  const stores = [sessions.store, machine.history, scheduler.store, wake.store, gbs.store, cloud.store, push.store, grinder.pinStore, firmware.store].filter(Boolean);
 
   function takeBackup() {
     for (const s of stores) s.flush();
@@ -224,6 +227,7 @@ export function createApp(cfg, hooks = {}) {
   // Anmeldung, Einrichtung, Sitzungen, Server-Einstellungen
   authRoutes(route, {
     cfg, sessions, limiter, machine, grinder, setup, hooks, instance, version: VERSION, fetchImpl: hooks.fetchImpl,
+    cloud, cloudFetch: hooks.cloudFetch,
     devicesStarted: () => started,
     startDevices,
     broadcastServer: () => broadcast('server', serverInfo),
@@ -280,6 +284,8 @@ export function createApp(cfg, hooks = {}) {
   communityRoutes(route, { version: VERSION, fetchImpl: hooks.fetch });
   // Grind-by-Sync-Vermittler: Profil für den Drehknopf der Mühle
   gbsRoutes(route, { gbs });
+  // Mahlkönig-Cloud: Rezepte der Bohnen an die Mühle
+  cloudRoutes(route, { cloud, machine });
 
   // Zusätzliche Schaltzeiten (führt der Server aus)
   route('GET', '/api/schedule', async () => ({ rules: scheduler.list(), actions: scheduleActions() }));
@@ -454,7 +460,7 @@ export function createApp(cfg, hooks = {}) {
     log.debug(`Stream geöffnet von ${ip} (${streams.size} aktiv)`);
   }
 
-  return { handle, machine, grinder, gbs, push, sessions, streams, scheduler, wake, setup, instance, startDevices, stop };
+  return { handle, machine, grinder, gbs, cloud, push, sessions, streams, scheduler, wake, setup, instance, startDevices, stop };
 }
 
 // --- Zugänge (Ports) ------------------------------------------------------------

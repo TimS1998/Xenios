@@ -1,7 +1,8 @@
 // Grind-by-Sync-Vermittler: Xenios gibt sich der Mahlkönig E64 WS gegenüber als Xenia aus (Port 80, nur für die IP
 // der Mühle) und reicht ihre Anfragen an die echte Xenia weiter. Nur der Start per Drehknopf (scripts/execute
 // {"ID":9}) wird gegen das in der App gewählte Profil getauscht. Das Profil stoppt wie Skript 9 beim Zielgewicht
-// des Mühlenrezepts (Befehl 27), damit die Mühle weiter aus der Bezugszeit lernt.
+// des Mühlenrezepts (Befehl 27), damit die Mühle weiter aus der Bezugszeit lernt. Stoppt er am Zielgewicht der aktiven
+// Bohne statt an dem der Mühle, meldet Xenios der Mühle die Zeit bis zu ihrem eigenen Zielgewicht (timeAtWeight).
 // Eigene Umsetzung nach der Protokollbeschreibung in docs/API-Xenia.md (Abschnitt 14).
 import path from 'node:path';
 import net from 'node:net';
@@ -11,6 +12,7 @@ import { JsonStore } from './store.js';
 import { logger } from './log.js';
 import { DblBrew, DBL_DEFAULT_SCRIPT } from './gbs-dbl.js';
 import { t } from '../web/shared/i18n.js';
+import { timeAtWeight } from '../web/shared/shot-analysis.js';
 
 const log = logger('gbs');
 
@@ -49,13 +51,15 @@ export function parseBody(text) {
 const FILTER_SIZE = { 1: 'single', 2: 'double' };
 
 const plainIp = (ip) => String(ip || '').replace(/^::ffff:/, '');
+const r1 = (v) => Math.round(v * 10) / 10;
 
 export class GbsProxy {
   constructor(cfg, machine, { store } = {}) {
     this.cfg = cfg;
     this.machine = machine;
     this.store = store || new JsonStore(path.join(cfg.dataDir, 'gbs.json'), { scriptId: null, extend: true, lastGrind: null, helper: null });
-    this.state = { lastContact: null, lastStart: null, lastError: null, refused: null };
+    this.state = { lastContact: null, lastStart: null, lastError: null, refused: null, lastTime: null };
+    this._conv = null; // laufender Drehknopf-Bezug, dessen Zeit für die Mühle umgerechnet wird
     this._chain = Promise.resolve();
     this._unknown = new Set();
     this.dbl = new DblBrew(machine);
@@ -185,9 +189,57 @@ export class GbsProxy {
     }
   }
 
+  // Bezugszeit für die Mühle umrechnen, wenn der Bezug an einem anderen Gewicht stoppt als dem ihres Rezepts
+  _conversion() {
+    const g = this.store.data.lastGrind;
+    const grinderW = Number(g?.weight);
+    const targetW = this.targetWeight(g);
+    return grinderW > 0 && targetW > 0 && Math.abs(grinderW - targetW) >= 0.5 ? { grinderW, targetW, shot: null, reportMs: undefined } : null;
+  }
+
+  // mako der neuen Xenia durchreichen; nach einem umgerechneten Bezug (Status 4) mit der Zeit bis zum Zielgewicht der
+  // Mühle. Die Kurve mit Gewicht kommt aus der Bezugsaufzeichnung von Xenios.
+  _makoBody(bytes) {
+    const c = this._conv;
+    let j;
+    try {
+      j = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      return bytes;
+    }
+    const status = Number(j?.MA_STATUS);
+    if (status === 3) {
+      if (this.machine.state.shot?.running) c.shot = this.machine.state.shot;
+      return bytes;
+    }
+    if (status !== 4) {
+      // Bezug vorbei (gemeldet oder abgebrochen): nicht auf den nächsten übertragen
+      if (c.reportMs !== undefined || c.shot) this._conv = null;
+      return bytes;
+    }
+    if (c.reportMs === undefined) c.reportMs = this._grinderTime(c, Number(j.REAL_EXTRACTION_TIME_MS));
+    return c.reportMs ? JSON.stringify({ ...j, REAL_EXTRACTION_TIME_MS: c.reportMs }) : bytes;
+  }
+
+  _grinderTime(c, realMs) {
+    const curve = c.shot?.curve || [];
+    const at = timeAtWeight(curve, c.grinderW);
+    const end = Number(curve.at(-1)?.[0]);
+    if (at === null || !Number.isFinite(end) || !(realMs > 0)) {
+      log.warn(`Bezugszeit nicht umgerechnet (Kurve ohne passendes Gewicht): Mühle bekommt ${r1(realMs / 1000)} s bis ${c.targetW} g`);
+      this.state.lastTime = { at: new Date().toISOString(), grinderW: c.grinderW, targetW: c.targetW, realMs, reportMs: null };
+      return null;
+    }
+    const ms = Math.max(1000, Math.round(realMs + (at - end) * 1000));
+    log.info(`Bezugszeit für die Mühle: ${r1(ms / 1000)} s bis ${c.grinderW} g (Mühlenrezept) statt ${r1(realMs / 1000)} s bis ${c.targetW} g`);
+    this.state.lastTime = { at: new Date().toISOString(), grinderW: c.grinderW, targetW: c.targetW, realMs, reportMs: ms };
+    return ms;
+  }
+
   // Mahlergebnis der Mühle (brewratio) merken: Zielgewicht für den nächsten Drehknopf
   _noteGrind(text) {
     const j = parseBody(text);
+    this._conv = null;
     const weight = Number(j.SYNC_BEVERAGE_WEIGHT);
     this.store.data.lastGrind = { weight: Number.isFinite(weight) ? weight : null, filter: j.SYNC_FILTER ?? null, at: new Date().toISOString() };
     this.store.save();
@@ -234,6 +286,7 @@ export class GbsProxy {
       }
       if (key === 'POST /api/v2/scripts/execute') return await this._start(p, text, type, send);
       const r = await this.machine.client.raw(req.method, p, req.method === 'GET' ? undefined : text, type);
+      if (key === 'GET /api/v2/mako' && this._conv && r.status === 200) return send(r.status, r.type, this._makoBody(r.body));
       return send(r.status, r.type, r.body);
     } catch (e) {
       log.warn(`${key}: ${e.message}`);
@@ -258,6 +311,7 @@ export class GbsProxy {
     const r = await this.machine.client.raw('POST', p, body, type || 'application/x-www-form-urlencoded; charset=UTF-8');
     const ok = r.status >= 200 && r.status < 300;
     if (ok) {
+      this._conv = this._conversion();
       if (plan) this.machine.noteScript(plan.id, { title: `GbS: ${plan.title}`, steps: plan.steps, profile: { id: this.store.data.scriptId, title: plan.title } });
       else this.machine.noteScript(9, { title: 'Grind-by-Sync', steps: null });
       if (plan) this.state.lastError = null;
@@ -298,7 +352,7 @@ export class GbsProxy {
       : this.machine.builtinScripts()[DBL_DEFAULT_SCRIPT] ?? t('server.gbs.scriptN', { id: DBL_DEFAULT_SCRIPT });
     const weight = this.targetWeight(lastGrind);
     try {
-      const r = await this.dbl.start({ scriptId: run, weight, title });
+      const r = await this.dbl.start({ scriptId: run, weight, title, grinderWeight: Number(lastGrind?.weight) });
       if (r.repeat) return send(200, 'text/plain', '');
       this.state.lastError = null;
       this.state.lastStart = { at: new Date().toISOString(), swapped: true, title, weight: Math.round(weight * 10) / 10, ok: true };

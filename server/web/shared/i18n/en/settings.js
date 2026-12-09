@@ -372,10 +372,21 @@ export default {
     unpinned: 'Certificate forgotten',
   },
   // Mühle → Grind-by-Sync-Vermittler
+  // Mahlkönig cloud: send recipes from the coffee shelf to the grinder
+  cloud: {
+    card: 'Mahlkönig cloud (recipes)',
+    hint: 'Send coffee-shelf recipes to the grinder as cloud recipes: create, publish and put them on a slot. Xenios uses the same interface as the web dashboard admin.sync.mahlkoenig.com. It is not official and may change.',
+    account: 'A business account works. Whether a regular account from the Mahlkönig app is enough, the test will show.',
+    email: 'Mahlkönig account email',
+    password: 'Mahlkönig account password',
+    store: 'Store number',
+    storeAuto: 'automatic (store of the E64 WS)',
+    stored: 'The password is stored encrypted on the server and only sent to sync.mahlkoenig.com.',
+  },
   gbs: {
     card: 'Grind-by-Sync with pressure profiles',
     hintClassic: 'Old Xenia: Xenios poses as the new Xenia to the grinder. The dial starts the shot on the DBL, and Xenios stops it at the target weight of the grinder recipe – measured by the Bluetooth scale on the Xenia. Without a connected scale, the dial starts nothing.',
-    hint: 'Xenios poses as a Xenia to the grinder and passes everything on to the real Xenia. Only the start by dial is swapped for the profile chosen under Scripts; like the original, it stops at the target weight of the grinder recipe.',
+    hint: 'Xenios poses as a Xenia to the grinder and passes everything on to the real Xenia. Only the start by dial is swapped for the profile chosen under Scripts; like the original, it stops at the target weight of the grinder recipe. If the active bean has its own target weight, it stops there, and the grinder gets the time to the weight of its own recipe so it adjusts correctly.',
     proxy: 'Proxy',
     proxySub: 'Unencrypted and without sign-in, but only for the grinder’s IP',
     grinderIp: 'Grinder IP',

@@ -157,6 +157,8 @@ Frage: Kann Xenios der Mühle einen Bezug mitteilen, egal ob er über die App od
 
 **Umsetzung (Grind-by-Sync-Vermittler, `server/src/gbs.js`):** Weil Xenios die Antworten der echten Xenia unverändert weitergibt, stimmen Seriennummer, Statuswechsel und Zeitpunkte von selbst. Port 80 nimmt nur Verbindungen von der IP der Mühle an, und nur die Abfragen der Mühle werden weitergereicht. Das Profil bekommt den Stopp beim Zielgewicht aus `brewratio` (Befehl 27), sonst wäre die Bezugszeit fest und der GbS-Algorithmus lernte nichts. Läuft der Server nicht, fällt Grind-by-Sync aus. Eigene Umsetzung nach dieser Protokollbeschreibung, kein Code aus gbs-anywhere (AGPL). Einrichtung: [Einrichtung.md, Abschnitt 6](Einrichtung.md#6-grind-by-sync-mit-druckprofilen-optional).
 
+**Bezugszeit umrechnen (Kaffeeregal).** Gilt das Zielgewicht der aktiven Bohne statt des Getränkegewichts der Mühle (Unterschied ab 0,5 g), lernt die Mühle sonst aus einer Zeit, die zu einem anderen Gewicht gehört. Xenios ersetzt deshalb `REAL_EXTRACTION_TIME_MS` in den `mako`-Antworten mit Status 4 durch die Zeit, zu der die Waage das Gewicht der Mühle erreicht hat: aus der Kurve des Bezugs (Waage `PU_LOADCELL_VOLUME`) interpoliert, Nachtropfen nach dem Pumpenstopp zählt nicht. Endete der Bezug vor diesem Gewicht, wird mit dem Durchfluss der letzten 3 s hochgerechnet (höchstens 15 s). Beispiel: Mühle 40 g/25 s, Bohne 50 g nach 20 s erreicht, 40 g nach 16 s → die Mühle bekommt 16 s. Ohne brauchbare Kurve bleibt die echte Zeit. An der DBL rechnet Xenios genauso mit den eigenen Waagenwerten.
+
 ### Zum Vergleich: E65/E80 GbS („Generic WiFi“)
 Bei diesen Modellen ist die Maschine der Client. Sie spricht die Mühle über HTTPS-Port **30001** an (`POST /grinderApi/pairingApplication`, `pairingStatus`, `brewJobs`, `brewAccept`, `brewDone`, jeweils mit `"version":1`). Die E64 WS hat diese Schnittstelle nicht. Sie ist hier nur der Vollständigkeit halber erwähnt.
 
@@ -165,3 +167,40 @@ Bei diesen Modellen ist die Maschine der Client. Sie spricht die Mühle über HT
 ## 6. Was die Mühle **nicht** anbietet
 - Keine Live-Werte (aktuelles Rezept, Mahlgrad, laufender Mahlvorgang) über HTTP. Der Bridge-Server liest deshalb regelmäßig die Datenbank: alle 2 min bei geöffneter App, sonst alle 10 min.
 - Keine Fernsteuerung (Mahlen starten, Rezepte ändern) über das Web-Interface.
+- Rezepte lassen sich nur über die Mahlkönig-Sync-Cloud ändern, siehe Abschnitt 7.
+
+---
+
+## 7. Mahlkönig-Sync-Cloud: Rezepte (Stand 09.12.2026)
+Gefunden im Code des Web-Dashboards `https://admin.sync.mahlkoenig.com` (Angular) und mit einem Firmen-Konto lesend geprüft. Die Schnittstelle ist **nicht offiziell**, sie kann sich ohne Ankündigung ändern. Schreibende Aufrufe sind nur gegen eine nachgestellte Schnittstelle getestet (`server/test/mahlkoenig.test.js`), nicht gegen die echte Cloud.
+
+**Adressen.** Basis `https://sync.mahlkoenig.com/api` (aus `config.json`; `config.base.json` nennt die Pfade). `sync.mahlkoenig.com` selbst hat keine Webseite (404).
+
+**Anmeldung.** `POST /security-service/auth/token` mit Benutzername und Passwort liefert `access_token`, `refresh_token`, `expires_in`. Erneuern: `GET /security-service/auth/refresh` mit `Authorization: Bearer <refresh_token>`. Alle anderen Aufrufe mit `Authorization: Bearer <access_token>`. Das Dashboard lässt nur Konten mit Admin-Rolle herein; die Rezeptseite zeigt es nur mit `ROLE_REC_THR_E` oder `ROLE_REC_THR_R`. Ein Konto aus der Heim-App hat diese Rollen vermutlich nicht und muss umgewandelt werden. Ob die Schnittstelle selbst dieselben Rollen prüft, ist nicht getestet.
+
+**Rezept (`/admin-service/cloud-recipe`).**
+
+| Aufruf | Zweck |
+|---|---|
+| `POST /query` `{model, status:[…], pageSize, firstResult, orderBy, orderDir}` | Rezepte der Firma lesen |
+| `POST /create` | neues Rezept, Status `DRAFT` |
+| `POST /merge` `{cloudRecipeId, …}` | Entwurf ändern |
+| `POST /status?recipeId=<id>&status=PUBLISHED` | veröffentlichen; danach nicht mehr änderbar |
+| `POST /status?recipeId=<id>&status=OBSOLETE` | „löschen“ (Rezepte werden nie gelöscht) |
+| `POST /query-devices` | Mühlen, auf denen das Rezept installiert ist |
+
+Felder: `model` (`E64WS`), `name`, `bean`, `type` (`SingleShot`, `DoubleShot`, `SingleLongShot`, `DoubleLongShot`), `icon` (`SingleCup`, `SinglePortafilter`, `DoubleCup`, `DoublePortafilter`, bei Long fest), `mode` (`Gbw` nach Gewicht, `Gbt` nach Zeit; E64 WS kann beides), `grindWeight` und `brewWeight` in **mg**, `grindTime` und `brewTime` in **ms**, `coarseness` (Scheibenabstand in µm, 0 bis `dddMax` = 400), `brewTemperature` (°C), `brewRatio`. Bei `Gbw` ist `grindWeight` Pflicht, bei `Gbt` `grindTime`.
+
+**Platz im Store (`/admin-service/cloud-recipe-slot`).**
+
+| Aufruf | Zweck |
+|---|---|
+| `POST /query` `{model, storeId, …}` | belegte Plätze lesen |
+| `POST /create` `{slot, storeId, recipe:{cloudRecipeId}}` | veröffentlichtes Rezept auf einen Platz legen (`slot` 0–5 = Platz 1–6) |
+| `DELETE /?key=<slotId>` | Platz freigeben |
+
+Die Plätze gelten für alle Mühlen des Stores (`/admin-service/device/query {storeId}`). Laut Dashboard („Installation status“) installiert die Cloud das Rezept dann auf diesen Mühlen. Ob die E64 WS das ohne Zutun übernimmt oder ob man es in der Mahlkönig-App noch als Cloud-Rezept auswählen muss, ist nicht geprüft.
+
+**Mühlenmodelle.** `POST /admin-service/grinder-model/find {orderBy:"name"}`: u. a. `E64WS` (6 Plätze, Waage, `dddMax` 400), `E65TGbS` (nur `Gbt`), `E65WGbS`.
+
+**Umsetzung in Xenios (`server/src/mahlkoenig.js`).** Mit einem Mahlkönig-Konto in den Einstellungen sendet der Server das Rezept einer Bohne aus dem Kaffeeregal je Größe: `create` (`mode: Gbw`, Name „Bohne 2x“/„Bohne 1x“, `bean` = Rösterei – Bohne, Werte aus Dosis, Zielgewicht, Zielzeit, Temperatur und Mahlgrad als Zahl in µm), dann `status=PUBLISHED`, mit gewähltem Platz den alten Platz freigeben und `cloud-recipe-slot/create`. Das zuvor für dieselbe Bohne und Größe gesendete Rezept wird `OBSOLETE` (gemerkt in `data/mahlkoenig.json`). Der Store kommt aus den Einstellungen oder aus `device/query` (erste E64 WS). Bei 401 meldet sich der Server einmal neu an; bleibt es bei 401/403, sagt die App, dass das Konto keine Rechte hat, und zeigt stattdessen die Werte zum Eintragen in der Mahlkönig-App. Ob ein normales Konto aus der Heim-App reicht, ist offen.

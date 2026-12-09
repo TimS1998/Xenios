@@ -1699,6 +1699,11 @@ export class Machine extends Emitter {
 
   _acted() {
     this._lastAppAction = Date.now();
+    this._burst();
+  }
+
+  // Eine Weile schnell abfragen (nach einer Aktion, vor einem Bezug)
+  _burst() {
     this._burstUntil = Date.now() + (this.cfg.actionBurstMs ?? 20000);
     setTimeout(() => this.kick(), 300);
   }
@@ -1918,6 +1923,8 @@ export class Machine extends Emitter {
   noteScript(id, { title, steps, profile } = {}) {
     const pending = { id: Number(id), at: Date.now(), title, steps, profile };
     this._pendingScript = pending;
+    // Bezug kommt gleich (auch per Drehknopf der Mühle): Kurve von Anfang an aufzeichnen
+    this._burst();
     if (steps) return;
     this.readScript(id).then((r) => { pending.title = title ?? (r.title || this.builtinScripts()[id] || null); pending.steps = r.steps; }).catch(() => {});
   }
@@ -2371,6 +2378,8 @@ function cleanRecipe(v) {
   num('singleDoseG', 3, 40, 1, t('core.errors.recipeDose'));
   num('singleG', 1, 199, 0, t('core.errors.weightRange'));
   num('tempC', 60, 96, 1, t('core.errors.groupTempRange'));
+  // Zielzeit (Bezugszeit im Rezept der Mühle; Grind-by-Sync wertet Bezüge bis 80 s)
+  num('timeS', 10, 80, 0, t('core.errors.recipeTime'));
   const grind = String(v.grind ?? '').trim().replace(/[\u0000-\u001f]/g, '').slice(0, 12);
   if (grind) out.grind = grind;
   // Druckprofil: Skript der Maschine. Der Titel findet es wieder, wenn sich die Nummer ändert (gelöscht, neu

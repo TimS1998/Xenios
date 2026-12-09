@@ -1,11 +1,12 @@
 // Kaffeeregal: Bohnen mit Foto, Röstung, Vorrat, Rezept und Referenz-Bezug. Die aktive Bohne trägt sich bei jedem
 // Bezug ein und zieht ihre Dosis vom Vorrat ab; beim Aktiv setzen geht ihr Rezept (Zielgewicht, Temperatur, mit
-// Grind-by-Sync das Druckprofil) auf Wunsch an die Maschine.
+// Grind-by-Sync das Druckprofil) auf Wunsch an die Maschine. „An Mühle“ sendet es als Cloud-Rezept an die Mahlkönig
+// E64 WS (mit Mahlkönig-Konto am Server) oder zeigt, was in der Mahlkönig-App einzutragen ist.
 import { h, icon, fmt, fmtInt, ago, snackbar, sheet, confirmDialog, switchEl } from '../ui.js';
 import { api, store, subscribe, machineOn } from '../api.js';
 import { navigate } from '../app.js';
 import { shotChart } from '../gauge.js';
-import { roastAge, recipeWarnings } from '../../shared/shot-analysis.js';
+import { roastAge, recipeWarnings, grinderRecipe } from '../../shared/shot-analysis.js';
 import { HELPER_SCRIPTS } from '../../shared/machine-core.js';
 import { t } from '../../shared/i18n.js';
 
@@ -73,10 +74,30 @@ function recipeParts(r, { machine = false, gbs = false } = {}) {
     sizePart(t('shots.beans.sizeSingle'), r.singleDoseG, r.singleG, machine),
     sizePart(t('shots.beans.sizeDouble'), r.doseG, r.targetG, machine),
     r.tempC != null ? t('shots.beans.recipeTemp', { c: fmt(r.tempC, r.tempC % 1 ? 1 : 0) }) : null,
+    !machine && r.timeS != null ? t('shots.beans.recipeTime', { s: fmtInt(r.timeS) }) : null,
     !machine && r.grind ? t('shots.beans.recipeGrind', { grind: r.grind }) : null,
     hasProfile(r) && (!machine || gbs) ? t('shots.beans.recipeProfile', { title: profileName(r) }) : null,
   ].filter(Boolean);
 }
+
+const sizeLabel = (size) => t(size === 'single' ? 'shots.beans.sizeSingle' : 'shots.beans.sizeDouble');
+// Größen mit Dosis und Zielgewicht: daraus wird ein Rezept für die Mühle
+const grinderSizes = (r) => ['double', 'single'].map((size) => grinderRecipe(r, size)).filter((v) => v.grindWeightG && v.brewWeightG);
+
+// Werte für die Mühle als Kacheln; fehlende Pflichtwerte als „–“
+function grinderValues(v) {
+  const val = (x, f) => (x == null ? '–' : f(x));
+  const kpi = (k, text) => h('div', { class: 'kpi' }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, text));
+  return h('div', { class: 'kpis grinder-kpis' },
+    kpi(t('shots.beans.grinder.grindWeight'), val(v.grindWeightG, (g) => `${grams(g)} g`)),
+    kpi(t('shots.beans.grinder.coarseness'), val(v.coarseness, (u) => `${fmtInt(u)} µm`)),
+    kpi(t('shots.beans.grinder.brewWeight'), val(v.brewWeightG, (g) => `${grams(g)} g`)),
+    kpi(t('shots.beans.grinder.brewTime'), val(v.brewTimeS, (x) => `${fmtInt(x)} s`)),
+    kpi(t('shots.beans.grinder.ratio'), val(v.ratio, (x) => `1:${fmt(x)}`)),
+    kpi(t('shots.beans.grinder.temp'), val(v.tempC, (c) => `${fmt(c, c % 1 ? 1 : 0)} °C`)));
+}
+const missingNote = (v) => h('div', { class: 'bean-warn small' }, h('div', {}, icon('warn', 's16'),
+  t('shots.beans.grinder.missing', { fields: v.missing.map((k) => t(`shots.beans.grinder.field.${k}`)).join(', ') })));
 
 const PART = {
   get singleG() { return t('shots.beans.partSingle'); }, get targetG() { return t('shots.beans.partTarget'); }, get tempC() { return t('shots.beans.partTemp'); },
@@ -191,9 +212,7 @@ export function shelfView(root) {
           : h('button', { class: 'chip', onclick: () => stockSheet(b, 'pack') }, icon('add', 's18'), t('shots.beans.stockStart')))),
       h('div', { class: 'bean-block' },
         h('div', { class: 'row' }, icon('tune', 's18'), h('div', { class: 'grow' }, recipe.length ? recipe.join(' · ') : h('span', { class: 'muted' }, t('shots.beans.recipeNone')))),
-        b.active && (toMachine.length || hasProfile(b.recipe)) ? h('div', { class: 'chips bean-stock-actions' },
-          toMachine.length ? h('button', { class: 'chip', onclick: () => applyRecipe(b) }, icon('upload', 's18'), t('shots.beans.applyRecipe')) : null,
-          hasProfile(b.recipe) ? h('button', { class: 'chip', disabled: !machineOn(), onclick: () => startProfile() }, icon('play', 's18'), t('shots.beans.startProfile')) : null) : null),
+        recipeChips(b, toMachine)),
       refBlock(b),
       h('div', { class: 'row bean-actions' },
         b.active
@@ -201,6 +220,102 @@ export function shelfView(root) {
           : h('button', { class: 'btn filled', onclick: () => activate(b) }, icon('check', 's18'), t('shots.beans.activate')),
         h('div', { class: 'grow' }),
         h('button', { class: 'btn tonal', onclick: () => editBean(b) }, icon('edit', 's18'), t('shots.beans.edit'))));
+  }
+
+  // Aktionen zum Rezept: an die Maschine, Profil starten (nur aktive Bohne), an die Mühle
+  function recipeChips(b, toMachine) {
+    const chips = [
+      b.active && toMachine.length ? h('button', { class: 'chip', onclick: () => applyRecipe(b) }, icon('upload', 's18'), t('shots.beans.applyRecipe')) : null,
+      b.active && hasProfile(b.recipe) ? h('button', { class: 'chip', disabled: !machineOn(), onclick: () => startProfile() }, icon('play', 's18'), t('shots.beans.startProfile')) : null,
+      grinderSizes(b.recipe).length ? h('button', { class: 'chip', onclick: () => grinderSheet(b) }, icon('grinder', 's18'), t('shots.beans.toGrinder')) : null,
+    ].filter(Boolean);
+    return chips.length ? h('div', { class: 'chips bean-stock-actions' }, chips) : null;
+  }
+
+  // Rezept an die Mühle: mit Mahlkönig-Konto am Server als Cloud-Rezept senden, sonst die Werte und Schritte für die
+  // Mahlkönig-App (auch im Direkt-Modus der App, der keine Cloud kennt)
+  async function grinderSheet(b) {
+    const sizes = grinderSizes(b.recipe);
+    const body = h('div', { class: 'stack' }, h('div', { class: 'empty' }, t('shots.list.loading')));
+    const close = sheet(t('shots.beans.grinder.title', { name: b.name }), body);
+    const edit = h('button', { type: 'button', class: 'btn text', onclick: () => { close(); editBean(b); } }, icon('edit', 's18'), t('shots.beans.grinder.edit'));
+    const direct = store.server?.mode === 'direct';
+    let cloud = null;
+    let error = null;
+    if (!direct) {
+      try {
+        cloud = await api('/api/mahlkoenig');
+      } catch (e) {
+        error = e.message;
+      }
+    }
+    body.replaceChildren(cloud?.configured
+      ? cloudSend(b, sizes, cloud, edit)
+      : grinderGuide(sizes, { error, setup: !direct, close }), cloud?.configured ? '' : edit);
+  }
+
+  function cloudSend(b, sizes, cloud, edit) {
+    const err = h('p', { class: 'error', role: 'alert' });
+    const result = h('div', { class: 'stack' });
+    const send = h('button', { type: 'button', class: 'btn filled wide' }, icon('upload', 's18'), t('shots.beans.grinder.send'));
+    const picks = sizes.map((v) => {
+      const last = cloud.sent?.[`${b.name}\n${v.size}`];
+      const ready = !v.missing.length;
+      const pick = { v, on: ready };
+      const sel = h('select', { class: 'text', disabled: !ready, 'aria-label': `${t('shots.beans.grinder.slot')} ${sizeLabel(v.size)}` });
+      // Plätze mit dem, was dort liegt; nach dem Senden mit dem neuen Stand, die Auswahl bleibt
+      pick.fill = (slots, value) => sel.replaceChildren(h('option', { value: '' }, t('shots.beans.grinder.slotNone')),
+        ...slots.map((x) => h('option', { value: String(x.slot), selected: value === x.slot },
+          x.name ? t('shots.beans.grinder.slotTaken', { n: x.slot + 1, name: x.name }) : t('shots.beans.grinder.slotEmpty', { n: x.slot + 1 }))));
+      pick.slot = () => (sel.value === '' ? null : Number(sel.value));
+      pick.fill(cloud.slots, last?.slot ?? null);
+      pick.block = h('div', { class: 'bean-block' },
+        h('div', { class: 'row toggle-row' },
+          h('div', { class: 'grow' }, h('div', { class: 'title' }, sizeLabel(v.size)),
+            last ? h('div', { class: 'small muted' }, t('shots.beans.grinder.lastSent', { name: last.name, when: ago(last.at) })) : null),
+          ready ? switchEl({ checked: true, label: sizeLabel(v.size), onChange: (on) => { pick.on = on; sel.disabled = !on; paintSend(); } }) : null),
+        grinderValues(v),
+        ready ? h('label', { class: 'field' }, h('span', {}, t('shots.beans.grinder.slot')), sel) : missingNote(v));
+      return pick;
+    });
+    const paintSend = () => { send.disabled = !picks.some((p) => p.on); };
+    paintSend();
+    send.onclick = async () => {
+      const chosen = picks.filter((p) => p.on);
+      send.disabled = true;
+      err.textContent = '';
+      try {
+        const r = await api('/api/mahlkoenig/recipes', { method: 'POST', body: { bean: b.name, sizes: Object.fromEntries(chosen.map((p) => [p.v.size, p.slot()])) } });
+        result.replaceChildren(
+          ...r.sent.map((x) => h('div', { class: 'row' }, icon('check', 's18'),
+            h('span', {}, x.slot !== null ? t('shots.beans.grinder.sentSlot', { name: x.name, n: x.slot + 1 }) : t('shots.beans.grinder.sentOnly', { name: x.name })))),
+          h('p', { class: 'small muted' }, t('shots.beans.grinder.appHint')));
+        for (const p of picks) p.fill(r.slots, p.slot());
+        snackbar(t('shots.beans.grinder.done'));
+      } catch (e) {
+        err.textContent = e.message;
+      } finally {
+        paintSend();
+      }
+    };
+    return h('div', { class: 'stack' },
+      h('p', { class: 'small muted' }, t('shots.beans.grinder.account', { store: cloud.storeName || cloud.storeId })),
+      ...picks.map((p) => p.block),
+      h('p', { class: 'small muted' }, t('shots.beans.grinder.publishHint')),
+      err, send, result, edit);
+  }
+
+  function grinderGuide(sizes, { error, setup, close }) {
+    return h('div', { class: 'stack' },
+      error ? h('div', { class: 'bean-warn small' }, h('div', {}, icon('warn', 's16'), error)) : null,
+      h('p', { class: 'muted' }, t('shots.beans.grinder.guideIntro')),
+      ...sizes.map((v) => h('div', { class: 'bean-block' }, h('div', { class: 'title' }, sizeLabel(v.size)), grinderValues(v), v.missing.length ? missingNote(v) : null)),
+      h('ol', { class: 'small' },
+        h('li', {}, t('shots.beans.grinder.step1')),
+        h('li', {}, t('shots.beans.grinder.step2')),
+        h('li', {}, t('shots.beans.grinder.step3'))),
+      setup ? h('div', { class: 'row' }, h('div', { class: 'grow small muted' }, t('shots.beans.grinder.setupHint')),
+        h('button', { type: 'button', class: 'btn tonal', onclick: () => { close(); open?.close(); navigate('/einstellungen/muehle'); } }, t('shots.beans.grinder.setup'))) : null);
   }
 
   // Referenz-Bezug der Bohne: Kurve (öffnet den Bezug), Eckdaten und „Als Rezept übernehmen“
@@ -344,6 +459,7 @@ export function shelfView(root) {
     const dose = num(r.doseG, 3, 40, 0.1, t('shots.beans.doseLabel'));
     const target = num(r.targetG, 1, 199, 1, t('shots.beans.targetLabel'));
     const temp = num(r.tempC, 60, 96, 0.1, t('shots.beans.tempLabel'));
+    const time = num(r.timeS, 10, 80, 1, t('shots.beans.timeLabel'));
     const grind = h('input', { class: 'text', maxlength: 12, value: r.grind || '', placeholder: t('shots.beans.grindPlaceholder') });
     // Druckprofil: Skript der Maschine oder aus einer Datei importiert; cur = Auswahl { scriptId, scriptTitle }
     let cur = { scriptId: r.scriptId ?? null, scriptTitle: r.scriptTitle ?? null };
@@ -408,6 +524,7 @@ export function shelfView(root) {
       if (ref.doseG != null) d.value = ref.doseG;
       if (ref.targetG != null) g.value = ref.targetG;
       if (ref.tempC != null) temp.value = ref.tempC;
+      if (ref.timeS != null) time.value = Math.round(ref.timeS);
       if (ref.grind) grind.value = ref.grind;
       if (hasProfile(ref)) {
         cur = { scriptId: ref.scriptId, scriptTitle: ref.scriptTitle };
@@ -463,7 +580,8 @@ export function shelfView(root) {
       h('div', { class: 'grid2 even' },
         field(t('shots.beans.singleDoseLabel'), singleDose), field(t('shots.beans.doseLabel'), dose),
         field(t('shots.beans.singleTargetLabel'), single), field(t('shots.beans.targetLabel'), target),
-        field(t('shots.beans.tempLabel'), temp), field(t('shots.beans.grindLabel'), grind)),
+        field(t('shots.beans.timeLabel'), time), field(t('shots.beans.tempLabel'), temp),
+        field(t('shots.beans.grindLabel'), grind)),
       warnBox,
       h('div', { class: 'field' }, h('span', {}, t('shots.beans.profileLabel')), h('div', { class: 'row bean-profile-row' }, profile, importBtn, profileFile)),
       profileNote,
@@ -480,7 +598,7 @@ export function shelfView(root) {
         const body = {
           name: name.value.trim(), roaster: roaster.value.trim(), roastedAt: roasted.value || null,
           stockG: stock.value === '' ? null : Number(stock.value), ...(photo !== undefined ? { photo } : {}),
-          recipe: { singleDoseG: n(singleDose), singleG: n(single), doseG: n(dose), targetG: n(target), tempC: n(temp), grind: grind.value.trim(), scriptId: cur.scriptId, scriptTitle: cur.scriptTitle },
+          recipe: { singleDoseG: n(singleDose), singleG: n(single), doseG: n(dose), targetG: n(target), tempC: n(temp), timeS: n(time), grind: grind.value.trim(), scriptId: cur.scriptId, scriptTitle: cur.scriptTitle },
           ...(existing ? { rename: existing.name } : {}),
         };
         const res = await api('/api/beans', { method: existing ? 'PUT' : 'POST', body });

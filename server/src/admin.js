@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { hashPassword, verifyPassword, passwordProblem, sessionCookie } from './auth.js';
 import { updateConfigFile, setPath, getPath, applyTimezone, isTimezone } from './config.js';
 import { XeniaClient, MA_TYPE, CLASSIC_TYPE, machineApiId, httpError } from './machine.js';
+import { SyncCloud } from './mahlkoenig.js';
 import { GrinderHttp } from './grinder.js';
 import { ensureCert, certInfo } from './tls.js';
 import { setLogLevel, logger } from './log.js';
@@ -93,6 +94,16 @@ export const FIELDS = {
     return v;
   },
   'grinder.allowDatabaseDownload': bool(() => t('server.fields.databaseDownload')),
+  'mahlkoenig.email': (v) => {
+    const s = String(v ?? '').trim();
+    if (s && (s.length > 200 || !/^[^\s@]+@[^\s@]+$/.test(s))) throw bad(t('server.validate.cloudEmail'));
+    return s;
+  },
+  'mahlkoenig.password': (v) => {
+    if (typeof v !== 'string' || v.length > 128) throw bad(t('server.validate.cloudPassword'));
+    return v;
+  },
+  'mahlkoenig.storeId': (v) => (v === null || v === '' ? null : int(() => t('server.fields.cloudStore'), 1, 999999999)(v)),
   'features.paddle': bool(() => t('server.fields.paddle')),
   'features.scriptEditor': bool(() => t('server.fields.scriptEditor')),
   'features.settings': bool(() => t('server.fields.settings')),
@@ -136,7 +147,7 @@ export const FIELDS = {
     return s;
   },
 };
-const SECRET_FIELDS = ['grinder.password'];
+const SECRET_FIELDS = ['grinder.password', 'mahlkoenig.password'];
 const LISTENER_FIELDS = Object.keys(FIELDS).filter((p) => /^(http|https|lan|gbs)\.(enabled|host|port)$/.test(p));
 
 // Prüft, ob die Ports nach der Änderung zusammenpassen und mindestens ein Zugang offen bleibt.
@@ -289,6 +300,7 @@ export function authRoutes(route, app) {
       if (app.devicesStarted()) machine.kick();
     }
     if (has(/^grinder\.(enabled|url|password)$/) && app.devicesStarted()) grinder.reconfigure();
+    if (has(/^mahlkoenig\./)) app.cloud?.reset();
     if ('auth.sessionDays' in clean) sessions.days = cfg.auth.sessionDays;
     if ('timezone' in clean) applyTimezone(cfg.timezone);
     if ('logLevel' in clean) setLogLevel(cfg.logLevel);
@@ -465,6 +477,14 @@ export function authRoutes(route, app) {
     return { ok: true };
   });
   route('POST', '/api/admin/probe', async ({ body }) => {
+    // Mahlkönig-Konto vor dem Speichern testen: eingegebene Werte, sonst die gespeicherten
+    if (body.kind === 'mahlkoenig') {
+      const email = String(body.email ?? '').trim() || cfg.mahlkoenig.email;
+      const same = email.toLowerCase() === String(cfg.mahlkoenig.email || '').toLowerCase();
+      const account = { email, password: body.password || (same ? cfg.mahlkoenig.password : ''), storeId: body.storeId ?? cfg.mahlkoenig.storeId };
+      const probe = new SyncCloud({ dataDir: cfg.dataDir, mahlkoenig: account }, { fetchImpl: app.cloudFetch, store: { data: { sent: {} }, save() {} } });
+      return probe.probe();
+    }
     const same = body.kind === 'grinder' && deviceUrl(body.url, t('server.fields.grinderUrl')) === cfg.grinder.url;
     return probeDevice({ ...body, password: body.password || (same ? cfg.grinder.password : '') }, { pinned: same ? grinder.pinnedFingerprint : null, instance: app.instance });
   });
