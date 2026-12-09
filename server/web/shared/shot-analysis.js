@@ -139,11 +139,47 @@ export function curveYield(curve) {
   const max = w.length ? Math.max(...w) : 0;
   return max > 0 ? Math.round(max * 10) / 10 : null;
 }
+// Gemessene Ausbeute: höchstes Gewicht der Kurve, sonst das gespeicherte. Kam nach dem Pumpenstopp noch etwas dazu
+// (dripG, siehe DRIP in machine-core.js), zählt das gespeicherte Endgewicht. Ohne dripG nicht: In älteren Einträgen
+// steckt dort mitunter der Wert vor dem Tarieren (z. B. 293 g).
+export function shotYield(shot) {
+  const curve = curveYield(shot?.curve);
+  const stored = Number(shot?.weight) > 0 ? Math.round(Number(shot.weight) * 10) / 10 : null;
+  if (shot?.dripG > 0 && stored !== null) return Math.max(curve ?? 0, stored);
+  return curve ?? stored;
+}
+
+// Kurve auf höchstens n Punkte ausdünnen (gleichmäßig über den ganzen Bezug, erster und letzter bleiben)
+export function thinCurve(curve, n) {
+  if (!Array.isArray(curve) || curve.length <= n) return curve;
+  const step = (curve.length - 1) / (n - 1);
+  return Array.from({ length: n }, (_, i) => curve[Math.round(i * step)]);
+}
+
+// Gewichtslinie ohne Treppen: Die Waage der Xenia meldet nur etwa alle 2 s einen neuen Wert, dazwischen steht er still.
+// Die Linie verbindet deshalb die Zeitpunkte, an denen ein neuer Wert kam. Steht ein Wert länger als holdS (vor dem ersten
+// Tropfen, nach dem Ende), bleibt die Linie dort flach. Live endet sie am letzten neuen Wert. Ergebnis: [[t, g], …]
+export function weightLine(curve, { live = false, holdS = 3 } = {}) {
+  const out = [];
+  let first = null;
+  let last = null;
+  for (const p of curve || []) {
+    const w = p?.[2] == null ? NaN : Number(p[2]);
+    if (!Number.isFinite(w) || !Number.isFinite(p[0])) continue;
+    if (first && w === first[1]) { last = [p[0], w]; continue; }
+    if (last && last[0] - first[0] >= holdS) out.push(last);
+    first = [p[0], w];
+    last = first;
+    out.push(first);
+  }
+  if (last && last !== first && (!live || last[0] - first[0] >= holdS)) out.push(last);
+  return out;
+}
 
 // Kennzahlen aus der Kurve und den Notizen
 export function shotMetrics(shot) {
   const c = taredCurve(shot?.curve || []).filter((p) => Array.isArray(p) && Number.isFinite(p[0]));
-  const yieldG = shot?.notes?.yieldG ?? curveYield(c) ?? shot?.weight ?? null;
+  const yieldG = shot?.notes?.yieldG ?? shotYield(shot);
   const doseG = shot?.notes?.doseG ?? shot?.dose?.g ?? shot?.doseDefaultG ?? null;
   const ph = shotPhases(shot);
   const main = c.filter((p) => p[1] >= MAIN_BAR);

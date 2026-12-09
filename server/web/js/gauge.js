@@ -1,6 +1,7 @@
 // Analoges Rundinstrument (SVG) wie in der Xenia-App: Skala, rote Zone, Nadel, Wert in der Mitte.
 import { h, fmt } from './ui.js';
-import { taredCurve } from '../shared/shot-analysis.js';
+import { taredCurve, weightLine } from '../shared/shot-analysis.js';
+import { smoothWeight } from './prefs.js';
 import { t, locale } from '../shared/i18n.js';
 
 const START = 135;   // Winkel in Grad (SVG: 0° = rechts, im Uhrzeigersinn)
@@ -151,8 +152,9 @@ function clipPts(c, tMax) {
 
 // curve: [[t_s, druck_bar, gewicht_g, ml], …]; live: Endpunkt markieren und Zeitachse mitwachsen lassen.
 // Für die Analyse: compare = frühere Kurven (blass), reference = Referenz-Bezug, target = Soll-Druck [[t, bar] | null, …].
-// hot: eine der Vergleichskurven aus `compare`, die hervorgehoben wird (Auswahl in der Detailansicht)
-export function shotChart(curve, { width = 320, height = 150, live = false, minSeconds = 30, compare = [], hot = null, reference = null, target = null } = {}) {
+// hot: eine der Vergleichskurven aus `compare`, die hervorgehoben wird (Auswahl in der Detailansicht).
+// smooth: Gewicht ohne Treppen (weightLine), Standard wie unter Einstellungen → Bezüge für dieses Gerät gewählt
+export function shotChart(curve, { width = 320, height = 150, live = false, minSeconds = 30, compare = [], hot = null, reference = null, target = null, smooth = smoothWeight() } = {}) {
   // Gewicht vor dem Tarieren der Waage (alter Wert zu Beginn) nicht zeichnen – es verzerrte die Gewichtsachse
   const clean = (c) => taredCurve(c || []).filter((p) => Array.isArray(p) && Number.isFinite(p[0]));
   const pts = clean(curve);
@@ -203,7 +205,7 @@ export function shotChart(curve, { width = 320, height = 150, live = false, minS
     reference && clip(clean(reference)).length > 1 ? h('polyline', { class: 'ref', points: lineOf(clip(clean(reference)), yP, 1) }) : null,
     ...targetLines.filter((s) => s.length > 1).map((s) => h('polyline', { class: 'target', points: s.map((p) => `${x(p[0]).toFixed(1)},${yP(p[1]).toFixed(1)}`).join(' ') })),
     pts.length > 1 ? h('polygon', { class: 'area', points: `${x(pts[0][0]).toFixed(1)},${yP(0)} ${line(yP, 1)} ${x(last[0]).toFixed(1)},${yP(0)}` }) : null,
-    pts.length > 1 && hasW ? h('polyline', { class: 'w', points: line(yW, 2) }) : null,
+    pts.length > 1 && hasW ? h('polyline', { class: 'w', points: smooth ? weightLine(pts, { live }).map(([s, g]) => `${x(s).toFixed(1)},${yW(g).toFixed(1)}`).join(' ') : line(yW, 2) }) : null,
     pts.length > 1 ? h('polyline', { class: 'p', points: line(yP, 1) }) : null,
     live && last ? h('circle', { class: 'head', cx: x(last[0]), cy: yP(last[1]), r: 4 }) : null,
   );

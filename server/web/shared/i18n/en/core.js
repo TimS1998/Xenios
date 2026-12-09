@@ -170,6 +170,7 @@ export default {
     beanExists: '“{name}” already exists',
     beanNameMissing: 'Bean: name is missing',
     minShotRange: 'Minimum duration must be between {min} and {max} s',
+    shotPollRange: 'Polling during a shot must be between {min} and {max} ms',
     defaultDoseRange: 'Default dose must be between 3 and 40 g',
     shotTime: 'Invalid choice for the displayed time',
     shotNotFound: 'Shot not found',

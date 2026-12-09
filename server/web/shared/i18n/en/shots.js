@@ -177,7 +177,9 @@ export default {
     doseG: 'Dose (g)',
     note: 'Note',
     refTitle: 'Reference shot',
-    refSub: 'Appears as a comparison curve on later shots',
+    refSub: 'Appears as a comparison curve on later shots. Saved right away.',
+    refSaved: 'Saved as reference',
+    refRemoved: 'No longer saved as reference',
   },
   // Schnellbewertung direkt nach dem Bezug (Blatt „Wie war der Bezug?“)
   quick: {

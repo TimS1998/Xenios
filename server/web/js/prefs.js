@@ -67,6 +67,10 @@ export const setNoSteamOn = (on) => {
 // Body für POST /api/machine/power zum Einschalten
 export const powerOnBody = () => (noSteamOn() ? { mode: 'on', steam: false } : { mode: 'on' });
 
+// --- Gewichtslinie in den Bezugskurven glätten (Standard: an; aus = Werte der Waage als Treppe wie gemessen) ---
+export const smoothWeight = () => get('weightRaw') !== '1';
+export const setSmoothWeight = (on) => set('weightRaw', on ? null : '1');
+
 export function onPrefs(fn) {
   const h = (e) => fn(e.detail);
   window.addEventListener('xenios-prefs', h);

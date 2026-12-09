@@ -177,7 +177,9 @@ export default {
     doseG: 'Dosis (g)',
     note: 'Notiz',
     refTitle: 'Referenz-Bezug',
-    refSub: 'Erscheint bei späteren Bezügen als Vergleichskurve',
+    refSub: 'Erscheint bei späteren Bezügen als Vergleichskurve. Wird sofort gespeichert.',
+    refSaved: 'Als Referenz gemerkt',
+    refRemoved: 'Nicht mehr als Referenz gemerkt',
   },
   // Schnellbewertung direkt nach dem Bezug (Blatt „Wie war der Bezug?“)
   quick: {

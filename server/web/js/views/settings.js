@@ -3,7 +3,7 @@
 import { h, icon, fmt, fmtInt, snackbar, switchEl, sliderRow, ago } from '../ui.js';
 import { api, store, isClassic, classicPages, subscribe, directMode } from '../api.js';
 import { logout, applyTheme, localStorageGet, localStorageSet, inAndroidApp, navigate, navChoices, THEME_DEFAULTS, uiPalette, gaugeKey, gaugeChoice } from '../app.js';
-import { hiddenTabs, setTabHidden, COMPONENTS, isHidden, setComponentHidden, noSteamOn, setNoSteamOn, onPrefs } from '../prefs.js';
+import { hiddenTabs, setTabHidden, COMPONENTS, isHidden, setComponentHidden, noSteamOn, setNoSteamOn, smoothWeight, setSmoothWeight, onPrefs } from '../prefs.js';
 import { t, setLang, pickLang, langChoice, setLangChoice, LANGS, LANG_NAMES } from '../../shared/i18n.js';
 
 const listButton = (ic, title, sub, onclick) => h('button', { class: 'list-item clickable as-button', onclick },
@@ -99,6 +99,7 @@ export function shotPrefsView(root) {
   root.append(h('div', { class: 'folds' },
     openFold(fold(t('settings.machine.foldShots'), 'shotlog', shotFilterCard())),
     fold(t('settings.shots.timeTitle'), 'timer', shotTimeCard()),
+    fold(t('settings.shots.liveTitle'), 'speed', liveCurveCard()),
     isHidden('scale') ? null : fold(t('settings.machine.foldScale'), 'scale', scaleCard(features, unsubs))));
   return () => unsubs.forEach((u) => u());
 }
@@ -533,6 +534,41 @@ function shotTimeCard() {
     }
   })();
   return box;
+}
+
+// Live-Kurve: Abfrage-Takt während eines Bezugs (Server bzw. App im Direkt-Modus, sofort gespeichert) und Glätten der
+// Gewichtslinie (dieses Gerät)
+function liveCurveCard() {
+  const smooth = prefRow('tune', t('settings.shots.smooth'), t('settings.shots.smoothSub'),
+    switchEl({ checked: smoothWeight(), label: t('settings.shots.smooth'), onChange: (on) => setSmoothWeight(on) }));
+  const poll = h('div', {}, h('div', { class: 'muted small' }, t('settings.machine.loading')));
+  (async () => {
+    try {
+      const st = await api('/api/shots/settings');
+      let saved = st.shotPollMs;
+      let timer = null;
+      const save = (v) => {
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          try {
+            saved = (await api('/api/shots/settings', { method: 'PUT', body: { shotPollMs: v } })).shotPollMs;
+            snackbar(t('settings.shots.pollSaved'));
+          } catch (e) {
+            slider.setValue(saved);
+            snackbar(e.message);
+          }
+        }, 600);
+      };
+      const slider = sliderRow({ label: t('settings.shots.poll'), min: st.pollLimits.min, max: st.pollLimits.max, step: 50, value: saved, unit: 'ms', digits: 0, onInput: save });
+      poll.replaceChildren(
+        h('h3', {}, t('settings.shots.pollTitle')),
+        h('p', { class: 'muted small' }, t('settings.shots.pollHint', { n: st.defaultShotPollMs })),
+        slider);
+    } catch (e) {
+      poll.replaceChildren(h('div', { class: 'muted small' }, e.message));
+    }
+  })();
+  return h('div', {}, h('div', { class: 'list' }, smooth), h('div', { style: { height: '12px' } }), poll);
 }
 
 function themeCard() {

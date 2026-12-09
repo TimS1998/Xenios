@@ -2,7 +2,7 @@
 // Läuft im Server (Node) und in der Android-App im Direkt-Modus (Browser): Speicher, Logger und fetch werden übergeben.
 import { Emitter, MemoryStore } from './emitter.js';
 import { logger } from './log.js';
-import { dialIn, STRENGTH, shotPhases, taredCurve, curveYield, shotSeconds, shotTimeMode, SHOT_TIME_MODES, SHOT_TIME_PLACES } from './shot-analysis.js';
+import { dialIn, STRENGTH, shotPhases, taredCurve, curveYield, thinCurve, shotSeconds, shotTimeMode, SHOT_TIME_MODES, SHOT_TIME_PLACES } from './shot-analysis.js';
 import { MACHINE_API, CLASSIC_SETTING_FIELDS, machineApiId, normalizeLive } from './machine-api.js';
 import { t, tRaw, locale, textEvent } from './i18n.js';
 
@@ -134,6 +134,18 @@ export const CLASSIC_BUILTIN_SCRIPTS = {
 // Standardwert; einstellbar unter Bezüge → Filter (history.data.settings.minShotS, 0–60 s).
 export const MIN_SHOT_MS = 15000;
 export const MIN_SHOT_LIMITS = { min: 0, max: 60 };
+
+// Abfrage-Takt während eines Bezugs: Pause nach jeder Antwort der Maschine (ms). Kürzer = feinere Kurven, mehr Anfragen
+// an die Maschine (die selbst 75–400 ms je Antwort braucht). Einstellbar unter Bezüge (history.data.settings.shotPollMs);
+// ohne eigene Wahl gilt machine.pollActiveMs des Servers.
+export const SHOT_POLL_LIMITS = { min: 100, max: 1000 };
+
+// Nachtropfen: Nach dem Pumpenstopp läuft noch Kaffee in die Tasse, und die Waage der Xenia meldet einen neuen Wert nur
+// alle paar Sekunden. Beim Ende des Bezugs steht deshalb noch zu wenig auf der Waage (z. B. 36 statt 40 g). Xenios liest
+// danach weiter und nimmt das höchste Gewicht als Ausbeute: bis es quietMs lang nicht mehr steigt (länger als ein
+// Meldetakt der Waage), höchstens maxMs. Fällt es um dropG (Tasse abgenommen, Waage zurückgesetzt) oder beginnt ein neuer
+// Bezug, endet das sofort. Erst dann kommt die Meldung „Bezug fertig“, mit der endgültigen Ausbeute.
+export const DRIP = { quietMs: 4000, maxMs: 15000, dropG: 3 };
 
 // Antwortet die Maschine einmal nicht, wird so bald erneut gefragt; erst der zweite Fehlschlag in Folge gilt als offline.
 const RETRY_AFTER_FAIL_MS = 1500;
@@ -448,7 +460,8 @@ export class Machine extends Emitter {
 
   _pollMs() {
     const s = this.state;
-    if (s.shot.running || s.status === 4) return this.cfg.pollActiveMs;
+    if (s.shot.running || this._drip) return this.shotPollMs;
+    if (s.status === 4) return this.cfg.pollActiveMs;
     // nach einer Aktion (App, Widget, Wecker) eine Weile schnell nachsehen, auch ohne offene App: die Maschine meldet
     // z. B. das Einschalten erst nach einigen Sekunden, sonst bliebe der alte Zustand bis zur nächsten Abfrage (10 s)
     if (Date.now() < this._burstUntil) return this.cfg.pollActiveMs;
@@ -607,6 +620,7 @@ export class Machine extends Emitter {
     s.power = { group: num(d.BG_LEVEL_PW_CONTROL), boiler: num(d.BB_LEVEL_PW_CONTROL), pump: num(d.PU_LEVEL_PW_CONTROL) };
     s.scale = { weight: round(num(d.PU_LOADCELL_VOLUME), 1), rate: round(num(d.PU_LOADCELL_RATE), 1) };
     s.flow = { volume: round(num(d.PU_SENS_FLOW_METER_VOLUME), 1), rate: round(num(d.PU_SENS_FLOW_METER_FLOWRATE), 1), ml: round(num(d.PU_SENS_FLOW_METER_ML), 1) };
+    if (this._drip) this._trackDrip(status === 3);
     let extractionMs = num(d.EXTRACTION_TIME_MS);
 
     // Bezug erkennen (Status 3)
@@ -624,7 +638,7 @@ export class Machine extends Emitter {
       }
       if (extractionMs == null || extractionMs === 0) extractionMs = Date.now() - (this._shotClock || Date.now());
       s.shot.timeMs = extractionMs;
-      if (s.shot.curve.length < 600) {
+      if (s.shot.curve.length < 1200) {
         s.shot.curve.push([round(extractionMs / 1000, 1), s.pressure.pump, s.scale.weight, s.flow.ml]);
       }
     } else if (s.shot.running) {
@@ -693,7 +707,7 @@ export class Machine extends Emitter {
       volumeMl: s.flow.ml || s.flow.volume || null,
       maxPressure: round(maxPressure, 1),
       groupTemp: s.temp.group,
-      curve: curve.slice(0, 300),
+      curve: thinCurve(curve, 300),
       ...(s.shot.script ? { script: s.shot.script } : {}),
     };
     // Vorbrühen, Bezugszeit (ohne Vorbrühen) und ersten Tropfen festhalten – bleiben auch, wenn die Kurve später entfällt
@@ -710,14 +724,44 @@ export class Machine extends Emitter {
       s.lastShot = shot;
       shot.no = (s.counters?.extractions ?? null) !== null ? s.counters.extractions + this._liveStarts.length : null;
       this._log(shot);
-      this._event('shot', () => {
+      const notify = () => this._event('shot', () => {
         const parts = [`${fmt(shotSeconds(shot, shotTimeMode(this.shotTime)) ?? timeMs / 1000)} s`];
         if (shot.weight) parts.push(`${fmt(shot.weight)} g`);
         else if (shot.volumeMl) parts.push(`${fmt(shot.volumeMl, 0)} ml`);
         if (shot.maxPressure) parts.push(t('core.events.shotDone.maxPressure', { bar: fmt(shot.maxPressure) }));
         return { title: t('core.events.shotDone.title'), body: parts.join(' · '), tag: 'shot', shotId: shot.id };
       });
+      // Mit Waage erst das Nachtropfen abwarten (siehe DRIP), ohne Waage gleich melden
+      if (curve.some((p) => p[2] > 0)) this._drip = { shot, notify, max: shot.weight || 0, saved: shot.weight, changedAt: Date.now(), until: Date.now() + DRIP.maxMs };
+      else notify();
     }
+  }
+
+  // Nachtropfen nach dem Bezug: das höchste Gewicht wird zur Ausbeute (siehe DRIP)
+  _trackDrip(running) {
+    const d = this._drip;
+    const w = this.state.scale.weight;
+    const now = Date.now();
+    const dropped = w !== null && w < d.max - DRIP.dropG;
+    if (!running && !dropped && w !== null && w > d.max) {
+      if (w >= d.max + 0.2) d.changedAt = now; // Rauschen der Waage verlängert nicht
+      d.max = w;
+      d.shot.weight = round(w, 1);
+    }
+    if (!running && !dropped && now - d.changedAt < DRIP.quietMs && now < d.until) return;
+    this._endDrip();
+  }
+
+  _endDrip() {
+    const d = this._drip;
+    if (!d) return;
+    this._drip = null;
+    if (d.shot.weight !== d.saved) {
+      d.shot.dripG = round(d.shot.weight - (d.saved || 0), 1);
+      log.info(`Ausbeute nach dem Nachtropfen: ${fmt(d.shot.weight)} g (beim Pumpenstopp ${fmt(d.saved ?? 0)} g)`);
+      this.history.save();
+    }
+    d.notify();
   }
 
   _markOnline() {
@@ -739,6 +783,7 @@ export class Machine extends Emitter {
     s.online = false;
     s.error = e.message;
     this._failSince ??= Date.now();
+    this._endDrip();
     if (!this._offlineNotified && Date.now() - this._failSince > 3 * 60e3) {
       this._offlineNotified = true;
       this._event('offline', () => ({ title: t('core.events.offline.title'), body: t('core.events.offline.body'), tag: 'offline-machine' }));
@@ -861,7 +906,7 @@ export class Machine extends Emitter {
   }
 
   snapshot() {
-    return { ...this.state, api: this.apiId, shotTime: this.shotTime, shot: { ...this.state.shot, curve: this.state.shot.curve.slice(-120) } };
+    return { ...this.state, api: this.apiId, shotTime: this.shotTime, shot: { ...this.state.shot, curve: thinCurve(this.state.shot.curve, 300) } };
   }
 
   // Bezugs-Protokoll: bis zu 2000 Einträge, Druckkurven nur für die neuesten 100 (Speicherplatz)
@@ -1055,12 +1100,29 @@ export class Machine extends Emitter {
     return { all: ok(v.all) || 'total', ...Object.fromEntries(SHOT_TIME_PLACES.map((p) => [p, ok(v[p])])) };
   }
 
-  shotSettings() {
-    return { minShotS: this.minShotMs / 1000, limits: MIN_SHOT_LIMITS, defaultMinShotS: MIN_SHOT_MS / 1000, defaultDoseG: this.defaultDoseG, shotTime: this.shotTime };
+  // Abfrage-Takt während eines Bezugs (ms Pause nach jeder Antwort, siehe SHOT_POLL_LIMITS)
+  get shotPollMs() {
+    const v = Number(this.history.data.settings?.shotPollMs);
+    return Number.isFinite(v) && v >= SHOT_POLL_LIMITS.min && v <= SHOT_POLL_LIMITS.max ? v : this.cfg.pollActiveMs;
   }
 
-  setShotSettings({ minShotS, defaultDoseG, shotTime } = {}) {
+  shotSettings() {
+    return {
+      minShotS: this.minShotMs / 1000, limits: MIN_SHOT_LIMITS, defaultMinShotS: MIN_SHOT_MS / 1000, defaultDoseG: this.defaultDoseG, shotTime: this.shotTime,
+      shotPollMs: this.shotPollMs, pollLimits: SHOT_POLL_LIMITS, defaultShotPollMs: this.cfg.pollActiveMs,
+    };
+  }
+
+  setShotSettings({ minShotS, defaultDoseG, shotTime, shotPollMs } = {}) {
     const next = { ...(this.history.data.settings || {}) };
+    if (shotPollMs !== undefined) {
+      if (shotPollMs === null || shotPollMs === '') delete next.shotPollMs;
+      else {
+        const v = Number(shotPollMs);
+        if (!Number.isFinite(v) || v < SHOT_POLL_LIMITS.min || v > SHOT_POLL_LIMITS.max) throw httpError(400, t('core.errors.shotPollRange', SHOT_POLL_LIMITS));
+        next.shotPollMs = Math.round(v / 10) * 10;
+      }
+    }
     if (shotTime !== undefined) {
       const mode = (x, tab) => SHOT_TIME_MODES.includes(x) || (tab && x == null);
       if (!mode(shotTime?.all, false) || !SHOT_TIME_PLACES.every((p) => mode(shotTime[p], true))) throw httpError(400, t('core.errors.shotTime'));

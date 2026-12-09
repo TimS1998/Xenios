@@ -15,11 +15,13 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THUSRDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
 
 // pages: alte Xenia mit Seiten-API der Original-Oberfläche (DBL, Firmware 4.159): /api/v2/brewgroup, /pump, /paddle …
-export function createMockXenia({ speed = 1, api = 'bbs', pages = false } = {}) {
+// Waage wie an der echten Maschine (für die Entwicklung): scaleEveryMs = neuer Gewichtswert nur so oft (die Xenia meldet
+// etwa alle 2 s), dripG = so viel läuft nach dem Pumpenstopp noch in die Tasse. In den Tests aus (0).
+export function createMockXenia({ speed = 1, api = 'bbs', pages = false, scaleEveryMs = 0, dripG = 0 } = {}) {
   const classic = api === 'classic';
   pages = classic && pages;
   const s = {
-    MA_STATUS: 0, SB_STATUS: 1, bg: 24.0, bb: 24.5, sb: 0, pump: 0, pumpPw: 0, extractionMs: 0, scale: 0, flowMl: 0,
+    MA_STATUS: 0, SB_STATUS: 1, bg: 24.0, bb: 24.5, sb: 0, pump: 0, pumpPw: 0, extractionMs: 0, scale: 0, flowMl: 0, drip: 0, shown: { scale: 0, at: 0 },
     general: {
       BB_FILL_LEVEL: 1, BB_SET_TEMP: 92, BB_SET_ECO_TEMP: 70, BB_SET_TEMP_HYST: 2, BB_SET_POWER: 500, BB_TEMPERATURE_OFFSET: 3,
       BG_SET_TEMP: 92, BG_SET_ECO_TEMP: 70, BG_SET_TEMP_HYST: 2, BG_SET_POWER: 300, BG_TEMPERATURE_OFFSET: 3,
@@ -57,6 +59,12 @@ export function createMockXenia({ speed = 1, api = 'bbs', pages = false } = {}) 
     s.bb += (target(g.BB_SET_TEMP) - s.bb) * 0.1 * speed;
     const sbTarget = on && s.SB_STATUS === 2 ? g.SB_SET_PRESS : 0;
     s.sb += (sbTarget - s.sb) * 0.06 * speed;
+    // Nachtropfen nach dem Pumpenstopp
+    if (!s.brewing && s.drip > 0) {
+      const d = Math.min(s.drip, 0.35 * speed);
+      s.scale += d;
+      s.drip -= d;
+    }
     if (s.brewing) {
       const b = s.brewing;
       b.t += 250 * speed;
@@ -66,7 +74,7 @@ export function createMockXenia({ speed = 1, api = 'bbs', pages = false } = {}) 
       s.pumpPw = Math.round(50 + s.pump * 4);
       if (b.t > 6000) { s.scale += 0.45 * speed; s.flowMl += 0.5 * speed; }
       if (b.t >= b.duration || (b.stopAt && s.scale >= b.stopAt)) {
-        s.MA_STATUS = 4; s.brewing = null; s.extractions++;
+        s.MA_STATUS = 4; s.brewing = null; s.extractions++; s.drip = dripG;
         setTimeout(() => { if (s.MA_STATUS === 4) s.MA_STATUS = 1; s.pump = 0; s.pumpPw = 0; }, 2500 / speed);
       }
     } else if (s.paddle) {
@@ -81,20 +89,25 @@ export function createMockXenia({ speed = 1, api = 'bbs', pages = false } = {}) 
   tick.unref();
 
   const r1 = (v) => Math.round(v * 10) / 10;
+  // Gewicht, wie die Waage es meldet: mit scaleEveryMs nur in diesem Takt neu, sonst sofort
+  const scaleNow = () => {
+    if (!scaleEveryMs || Date.now() - s.shown.at >= scaleEveryMs / speed || s.scale < s.shown.scale) s.shown = { scale: s.scale, at: Date.now() };
+    return r1(s.shown.scale);
+  };
   const live = () => ({
     BG_LEVEL_PW_CONTROL: s.MA_STATUS ? Math.max(0, Math.round((s.general.BG_SET_TEMP + 3 - s.bg) * 20)) : 0,
     BB_LEVEL_PW_CONTROL: s.MA_STATUS ? Math.max(0, Math.round((s.general.BB_SET_TEMP + 3 - s.bb) * 20)) : 0,
     PU_LEVEL_PW_CONTROL: s.pumpPw,
     BG_SENS_TEMP_A: r1(s.bg), BB_SENS_TEMP_A: r1(s.bb),
     PU_SENS_FLOW_METER_VOLUME: r1(s.flowMl), PU_SENS_FLOW_METER_FLOWRATE: s.brewing ? 2 : 0,
-    PU_LOADCELL_VOLUME: r1(s.scale), PU_LOADCELL_RATE: s.brewing && s.brewing.t > 6000 ? 1.8 : 0,
+    PU_LOADCELL_VOLUME: scaleNow(), PU_LOADCELL_RATE: s.brewing && s.brewing.t > 6000 ? 1.8 : 0,
     PU_SENS_FLOW_METER_ML: r1(s.flowMl), PU_SENS_PRESS: r1(s.pump), SB_SENS_PRESS: Math.round(s.sb * 100) / 100,
     SB_STATUS: s.SB_STATUS, EXTRACTION_TIME_MS: Math.round(s.extractionMs), MA_STATUS: s.MA_STATUS,
   });
 
   const startBrew = (id) => {
     if (![1, 4].includes(s.MA_STATUS)) return false;
-    s.MA_STATUS = 3; s.extractionMs = 0; s.scale = 0; s.flowMl = 0;
+    s.MA_STATUS = 3; s.extractionMs = 0; s.scale = 0; s.flowMl = 0; s.drip = 0;
     // Befehl 27 (Bezug stoppen bei x g) beendet den Bezug am Gewicht
     const stop = /(?:^|;)27 (\d+(?:\.\d+)?)/.exec(s.scripts[id]?.content || '');
     s.brewing = { t: 0, duration: id === 2 ? 60000 : 27000, id, stopAt: stop ? Number(stop[1]) : null };
@@ -392,7 +405,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // classic → Xenia DBL mit Firmware 4.159 (Seiten-API wie die Original-Oberfläche), classic-alt → nur die alte API-Doku
   const api = process.argv.some((a) => a.startsWith('classic')) ? 'classic' : 'bbs';
   const pages = process.argv.includes('classic');
-  const x = createMockXenia({ api, pages });
+  const x = createMockXenia({ api, pages, scaleEveryMs: 2000, dripG: 3.5 });
   x.server.listen(8091, '127.0.0.1', () => console.log(`Mock-Xenia:  http://127.0.0.1:8091  (${api === 'classic' ? (pages ? 'Xenia DBL, Firmware 4.159' : 'alte Xenia, nur alte API') : 'BbS-API'})`));
   const m = createMockGrinder();
   m.server.listen(8092, '127.0.0.1', () => console.log('Mock-Mühle:  https://127.0.0.1:8092  (Passwort: mockpass)'));

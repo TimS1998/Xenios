@@ -662,6 +662,8 @@ button.time-field { height: 48px; padding: 0 14px; border-radius: 8px; border: 1
 .card-head svg { color: var(--primary); }
 .setting-card h4 { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--on-surface-variant); text-transform: uppercase; letter-spacing: .6px; }
 .toggle-row { padding: 8px 0; }
+.ref-row { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--outline-variant); }
+.quick-rate .btn.wide + .quick-actions { margin-top: 8px; }
 .field-row { display: flex; align-items: flex-end; gap: 8px; }
 .field-row > .field { flex: 1; min-width: 0; }
 .field-row .btn { height: 48px; padding: 0 16px; }

@@ -47,8 +47,8 @@ Die App spricht **nur** mit dieser API, nie direkt mit Maschine oder Mühle. All
 | GET | `/api/state` | – | `{machine, grinder, server}` (siehe unten) |
 | GET | `/api/stream` | – | **Server-Sent Events**: `snapshot`, `machine`, `grinder`, `event`, `server` (Funktionen geändert); höchstens 50 gleichzeitig |
 | GET | `/api/shots` | – | Bezugs-Protokoll (bis 500 Einträge, Druckkurven für die neuesten 20), `total`, `beans:[{name,roaster}]` |
-| GET | `/api/shots/settings` | – | `{"minShotS":15,"limits":{"min":0,"max":60},"defaultMinShotS":15}`: Mindestdauer eines Bezugs |
-| PUT | `/api/shots/settings` | `{"minShotS":0..60}` | Mindestdauer setzen. Kürzere Pumpvorgänge (Backflush, Spülen, Fehler) werden nicht protokolliert; ältere kürzere Einträge werden nicht mehr gelistet (bewertete/notierte bleiben sichtbar, gelöscht wird nichts) |
+| GET | `/api/shots/settings` | – | `{"minShotS":15,"limits":{"min":0,"max":60},"defaultMinShotS":15,"defaultDoseG":null,"shotTime":{…},"shotPollMs":300,"pollLimits":{"min":100,"max":1000},"defaultShotPollMs":300}`: Mindestdauer eines Bezugs, Standard-Dosis, angezeigte Zeit, Abfrage-Takt beim Bezug |
+| PUT | `/api/shots/settings` | `{"minShotS":0..60}`, `{"shotPollMs":100..1000 \| null}` … | Mindestdauer setzen. Kürzere Pumpvorgänge (Backflush, Spülen, Fehler) werden nicht protokolliert; ältere kürzere Einträge werden nicht mehr gelistet (bewertete/notierte bleiben sichtbar, gelöscht wird nichts). `shotPollMs`: Pause zwischen zwei Abfragen der Maschine während eines Bezugs (ms), `null` = Standard des Servers (`machine.pollActiveMs`) |
 | GET | `/api/shots/:id` | – | ein Bezug mit Kurve, `compare` (bis 5 frühere: gleiches Skript, gleiche Bohne, sonst die letzten), `reference` (Referenz-Bezug), `beans:[{name,roaster}]`, `advice` (Einstell-Assistent), `lastGrind` (µm vom Mahlvorgang oder zuletzt notiert) |
 | GET / POST / PUT | `/api/beans` | `{"name","roaster"?,"rename"?}` | Bohnenliste. POST legt an, PUT ändert (`rename` = alter Name, zieht Bewertungen mit). DELETE `/api/beans/:name` nimmt nur aus der Liste, Bezüge behalten den Namen. |
 | PUT | `/api/shots/:id/notes` | `{"rating":1..5,"taste":"sour"|"balanced"|"bitter","strength":"weak"|"ok"|"strong","bean","grind","yieldG","doseG","text","reference":bool}` | Bewertung und Notizen (alle Felder optional, `null` löscht). Antwort `{shot, advice}`: `advice` = `{dir:"finer"|"coarser"|"keep"|"longer"|"shorter"|"puck", size:0..2, title, text, anchor, trail}` aus Geschmack, Stärke, Zeit und den bewerteten Bezügen derselben Bohne (14 Tage) |
@@ -120,7 +120,7 @@ Die App spricht **nur** mit dieser API, nie direkt mit Maschine oder Mühle. All
 | Thema | Auslöser |
 |---|---|
 | `heated` | Brühgruppe erreicht Solltemperatur − 0,8 °C (einmal pro Einschalten) |
-| `shot` | Bezug beendet (≥ 3 s): Zeit, Gewicht/Menge, Maximaldruck; im Live-Stream zusätzlich `shotId` (für „Bewerten“) |
+| `shot` | Bezug beendet (ab der eingestellten Mindestdauer): Zeit, Gewicht/Menge, Maximaldruck; im Live-Stream zusätzlich `shotId` (für „Bewerten“). Mit Waage erst nach dem Nachtropfen (Gewicht steigt 4 s nicht mehr, höchstens 15 s); der Bezug erhält dann das Endgewicht als `weight` und den Zuwachs nach dem Pumpenstopp als `dripG` |
 | `steam` | Dampfdruck erreicht |
 | `tank` | Wassertank leer |
 | `power` | Maschine ein-/ausgeschaltet, **nicht** über die App (Timer, Taste, Auto-Aus) |

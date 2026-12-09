@@ -4,7 +4,7 @@
 import { h, icon, fmt, fmtInt, snackbar, fullscreen, sheet, switchEl } from '../ui.js';
 import { api, store, hasGrinder } from '../api.js';
 import { shotChart } from '../gauge.js';
-import { targetCurve, shotMetrics, curveYield, STRENGTH, shotSeconds, shotTimeMode } from '../../shared/shot-analysis.js';
+import { targetCurve, shotMetrics, shotYield, STRENGTH, shotSeconds, shotTimeMode } from '../../shared/shot-analysis.js';
 import { TASTE } from '../../shared/machine-core.js';
 import { TYPE_DE } from './grinder.js';
 import { navigate } from '../app.js';
@@ -235,18 +235,33 @@ function paint(root, d, close, onChange, page = false) {
   const strength = choice(STRENGTH, n.strength, (v) => { n.strength = v; });
   const bean = beanField(d.beans, n.bean || '');
   const grind = grindField(n.grind || '', d.lastGrind);
-  const yieldIn = h('input', { class: 'text', type: 'number', inputmode: 'decimal', step: 0.1, min: 1, max: 399, value: n.yieldG ?? '', placeholder: (curveYield(shot.curve) ?? shot.weight) ? t('shots.detail.measured', { v: fmt(curveYield(shot.curve) ?? shot.weight) }) : t('shots.detail.grams') });
+  const measured = shotYield(shot);
+  const yieldIn = h('input', { class: 'text', type: 'number', inputmode: 'decimal', step: 0.1, min: 1, max: 399, value: n.yieldG ?? '', placeholder: measured ? t('shots.detail.measured', { v: fmt(measured) }) : t('shots.detail.grams') });
   const twoCups = shot.weight ? h('button', { type: 'button', class: 'btn tonal small-btn', title: t('shots.detail.twoCups'), onclick: () => { yieldIn.value = String(Math.round(shot.weight * 20) / 10); } }, '×2') : null;
   const doseIn = h('input', { class: 'text', type: 'number', inputmode: 'decimal', step: 0.1, min: 1, max: 39, value: n.doseG ?? '', placeholder: shot.dose?.g ? t('shots.detail.fromGrinder', { v: fmt(shot.dose.g) }) : t('shots.detail.grams') });
   const text = h('textarea', { class: 'text', rows: 3, maxlength: 500, placeholder: t('shots.detail.notePlaceholder') }, n.text || '');
-  const ref = switchEl({ checked: Boolean(n.reference), label: t('shots.detail.rememberRef'), onChange: (on) => { n.reference = on; } });
+  // Referenz: sofort gespeichert, unabhängig von der übrigen Bewertung
+  const ref = switchEl({ checked: Boolean(n.reference), label: t('shots.detail.rememberRef'), onChange: async (on, input) => {
+    input.disabled = true;
+    try {
+      const r = await api(`/api/shots/${encodeURIComponent(shot.id)}/notes`, { method: 'PUT', body: { reference: on } });
+      shot = r.shot;
+      n.reference = on;
+      snackbar(on ? t('shots.detail.refSaved') : t('shots.detail.refRemoved'));
+      onChange?.();
+    } catch (e) {
+      input.checked = !on;
+      snackbar(e.message);
+    } finally {
+      input.disabled = false;
+    }
+  } });
   const save = h('button', { class: 'btn filled wide', onclick: async () => {
     save.disabled = true;
     try {
       const r = await api(`/api/shots/${encodeURIComponent(shot.id)}/notes`, { method: 'PUT', body: {
         rating: n.rating ?? null, taste: n.taste ?? null, strength: n.strength ?? null, bean: bean.get() || null, grind: grind.get() || null,
         text: text.value.trim() || null, yieldG: yieldIn.value === '' ? null : Number(yieldIn.value), doseG: doseIn.value === '' ? null : Number(doseIn.value),
-        reference: Boolean(n.reference),
       } });
       shot = r.shot;
       advice = r.advice;
@@ -263,7 +278,8 @@ function paint(root, d, close, onChange, page = false) {
   root.replaceChildren(
     head(close, title, sub, page),
     h('div', { class: 'stagger detail' },
-      h('section', { class: 'card' }, chartBox, legend, cmpChips),
+      h('section', { class: 'card' }, chartBox, legend, cmpChips,
+        h('div', { class: 'row toggle-row ref-row' }, h('div', { class: 'grow' }, h('div', {}, t('shots.detail.refTitle')), h('div', { class: 'small muted' }, t('shots.detail.refSub'))), ref)),
       kpiBox,
       hasGrinder() ? h('section', { class: 'card' }, h('h3', { class: 'card-head' }, icon('grinder', 's20'), t('shots.detail.grinder')), grindBox) : null,
       adviceBox,
@@ -284,7 +300,6 @@ function paint(root, d, close, onChange, page = false) {
           h('label', { class: 'field' }, h('span', {}, t('shots.detail.doseG')), doseIn)),
         h('div', { class: 'gap' }),
         h('label', { class: 'field' }, h('span', {}, t('shots.detail.note')), text),
-        h('div', { class: 'row toggle-row' }, h('div', { class: 'grow' }, h('div', {}, t('shots.detail.refTitle')), h('div', { class: 'small muted' }, t('shots.detail.refSub'))), ref),
         save)));
 }
 
@@ -328,8 +343,21 @@ export async function quickRate(id, { taste = null, onChange } = {}) {
         taste: n.taste ?? null, strength: n.strength ?? null, bean: bean.get() || null, grind: grind.get() || null,
       } });
       onChange?.();
+      // Ausgewogen: der Assistent rät, den Bezug als Referenz zu merken – gleich hier mit einem Tipp
+      const markRef = n.taste === 'balanced' && !shot.notes?.reference ? h('button', { class: 'btn tonal wide', onclick: async () => {
+        markRef.disabled = true;
+        try {
+          await api(`/api/shots/${encodeURIComponent(shot.id)}/notes`, { method: 'PUT', body: { reference: true } });
+          markRef.replaceChildren(icon('check', 's18'), t('shots.detail.refSaved'));
+          onChange?.();
+        } catch (e) {
+          markRef.disabled = false;
+          snackbar(e.message);
+        }
+      } }, t('shots.detail.rememberRef')) : null;
       body.replaceChildren(
         adviceNote(r.advice, shot.dose?.recipe) || h('p', { class: 'muted' }, t('shots.quick.saved')),
+        markRef,
         h('div', { class: 'row quick-actions' },
           h('button', { class: 'btn text', onclick: () => { close(); navigate(`/bezuege/bezug?id=${encodeURIComponent(shot.id)}`); } }, t('shots.quick.details')),
           h('span', { class: 'grow' }),

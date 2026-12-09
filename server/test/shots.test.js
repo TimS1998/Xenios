@@ -1,7 +1,8 @@
 // Bezugs-Protokoll: Abgleich mit dem Bezugszähler der Maschine (MA_EXTRACTIONS) ohne doppelte Einträge.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Machine } from '../web/shared/machine-core.js';
+import { Machine, DRIP } from '../web/shared/machine-core.js';
+import { shotMetrics, weightLine, thinCurve } from '../web/shared/shot-analysis.js';
 import { MemoryStore } from '../web/shared/emitter.js';
 import { DEFAULTS } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
@@ -184,4 +185,106 @@ test('Ausbeute: Bluetooth-Waage der DBL (SCALE_WEIGHT) und Waage, die am Ende sc
   m._applyLive(diag(3, 26000, { PU_LOADCELL_VOLUME: 37.2 }));
   m._applyLive(diag(1, 26000, { PU_LOADCELL_VOLUME: 0 }));
   assert.equal(m.history.data.shots[0].weight, 37.2);
+});
+
+test('Nachtropfen: Ausbeute wächst nach dem Pumpenstopp weiter, „Bezug fertig“ kommt mit dem Endgewicht', () => {
+  const m = machine();
+  const events = [];
+  m.on('event', (e) => events.push(e));
+  m._applyLive(diag(1));
+  m._applyLive(diag(3, 1000, { PU_LOADCELL_VOLUME: 0 }));
+  m._applyLive(diag(3, 14000, { PU_LOADCELL_VOLUME: 12 }));
+  m._applyLive(diag(3, 25000, { PU_LOADCELL_VOLUME: 35.9 }));
+  m._applyLive(diag(4, 25300, { PU_LOADCELL_VOLUME: 35.9 }));
+  const shot = m.history.data.shots[0];
+  assert.equal(shot.weight, 35.9);
+  assert.ok(m._drip, 'wartet auf das Nachtropfen');
+  assert.equal(m._pollMs(), m.shotPollMs, 'währenddessen schnell abfragen');
+  assert.equal(events.filter((e) => e.topic === 'shot').length, 0, 'noch keine Meldung');
+  m._applyLive(diag(4, 25300, { PU_LOADCELL_VOLUME: 38.1 }));
+  m._applyLive(diag(1, 25300, { PU_LOADCELL_VOLUME: 39.8 }));
+  m._applyLive(diag(1, 25300, { PU_LOADCELL_VOLUME: 39.7 })); // Rauschen
+  assert.equal(shot.weight, 39.8);
+  assert.equal(m.state.lastShot.weight, 39.8, 'auch der letzte Bezug im Zustand');
+  assert.equal(events.filter((e) => e.topic === 'shot').length, 0);
+  m._drip.changedAt -= DRIP.quietMs; // Gewicht steht still
+  m._applyLive(diag(1, 25300, { PU_LOADCELL_VOLUME: 39.8 }));
+  assert.equal(m._drip, null);
+  const done = events.filter((e) => e.topic === 'shot');
+  assert.equal(done.length, 1);
+  assert.match(done[0].body, /39,8 g/);
+  assert.equal(shotMetrics(shot).yieldG, 39.8, 'Kennzahlen nehmen das Endgewicht, nicht nur die Kurve');
+});
+
+test('Nachtropfen endet sofort: Tasse abgenommen, neuer Bezug, keine Waage', () => {
+  const run = (m, end = 30) => {
+    m._applyLive(diag(1));
+    m._applyLive(diag(3, 1000, { PU_LOADCELL_VOLUME: 0 }));
+    m._applyLive(diag(3, 20000, { PU_LOADCELL_VOLUME: end ? end - 2 : 0 }));
+    m._applyLive(diag(1, 20000, { PU_LOADCELL_VOLUME: end }));
+  };
+  let m = machine();
+  let events = [];
+  m.on('event', (e) => events.push(e.topic));
+  run(m);
+  m._applyLive(diag(1, 20000, { PU_LOADCELL_VOLUME: 32 }));
+  m._applyLive(diag(1, 20000, { PU_LOADCELL_VOLUME: 0.4 })); // Tasse weg
+  assert.equal(m._drip, null);
+  assert.equal(m.history.data.shots[0].weight, 32);
+  assert.deepEqual(events.filter((e) => e === 'shot'), ['shot']);
+
+  m = machine();
+  events = [];
+  m.on('event', (e) => events.push(e.topic));
+  run(m);
+  m._applyLive(diag(3, 500, { PU_LOADCELL_VOLUME: 0 })); // gleich der nächste Bezug
+  assert.equal(m._drip, null);
+  assert.equal(m.history.data.shots[0].weight, 30);
+  assert.equal(events.filter((e) => e === 'shot').length, 1);
+
+  m = machine();
+  events = [];
+  m.on('event', (e) => events.push(e.topic));
+  run(m, 0);
+  assert.ok(!m._drip, 'ohne Waage nichts abzuwarten');
+  assert.equal(events.filter((e) => e === 'shot').length, 1);
+
+  m = machine();
+  events = [];
+  m.on('event', (e) => events.push(e.topic));
+  run(m);
+  m._drip.until = Date.now() - 1; // tropft und tropft: spätestens nach DRIP.maxMs
+  m._applyLive(diag(1, 20000, { PU_LOADCELL_VOLUME: 31 }));
+  assert.equal(m._drip, null);
+  assert.equal(m.history.data.shots[0].weight, 31);
+});
+
+test('Abfrage beim Bezug einstellbar', () => {
+  const m = machine();
+  const st = m.shotSettings();
+  assert.equal(st.shotPollMs, DEFAULTS.machine.pollActiveMs, 'ab Werk wie der Server');
+  assert.equal(st.defaultShotPollMs, DEFAULTS.machine.pollActiveMs);
+  assert.equal(m.setShotSettings({ shotPollMs: 150 }).shotPollMs, 150);
+  m.state.shot.running = true;
+  assert.equal(m._pollMs(), 150);
+  m.state.shot.running = false;
+  assert.throws(() => m.setShotSettings({ shotPollMs: 20 }), /zwischen 100 und 1000 ms/);
+  assert.throws(() => m.setShotSettings({ shotPollMs: 'schnell' }), /zwischen 100 und 1000 ms/);
+  m.setShotSettings({ minShotS: 10 });
+  assert.equal(m.shotPollMs, 150, 'andere Einstellungen lassen den Takt stehen');
+  assert.equal(m.setShotSettings({ shotPollMs: null }).shotPollMs, DEFAULTS.machine.pollActiveMs, 'null = Standard');
+});
+
+test('Gewichtslinie ohne Treppen, Kurve ausdünnen', () => {
+  // Waage meldet alle ~2 s: Treppe mit Halt vor dem ersten Tropfen und am Ende
+  const c = [[0, 0, 0], [4, 9, 0], [8, 9, 0], [8.5, 9, 6], [9, 9, 6], [10, 9, 6], [10.5, 9, 12], [11, 9, 12], [12.5, 9, 18], [13, 9, 18], [17, 0, 18]];
+  assert.deepEqual(weightLine(c), [[0, 0], [8, 0], [8.5, 6], [10.5, 12], [12.5, 18], [17, 18]]);
+  assert.deepEqual(weightLine(c.slice(0, -1), { live: true }), [[0, 0], [8, 0], [8.5, 6], [10.5, 12], [12.5, 18]], 'live endet am letzten neuen Wert');
+  assert.deepEqual(weightLine([[0, 0, null], [1, 2, null]]), []);
+  const long = Array.from({ length: 1000 }, (_, i) => [i / 10, 9, i / 20]);
+  const thin = thinCurve(long, 300);
+  assert.equal(thin.length, 300);
+  assert.equal(thin[0], long[0]);
+  assert.equal(thin.at(-1), long.at(-1), 'Ende des Bezugs bleibt');
+  assert.equal(thinCurve(c, 300), c);
 });
