@@ -567,6 +567,15 @@ function sizeSelect(options, value, label, onChange) {
 // Zusätzliche Höhe für Diagramme in höheren Kacheln (eine Zelle = cellPx)
 const extraH = (h) => (Math.max(1, h || 1) - 1) * cellPx;
 
+// Referenz-Bezug der aktiven Bohne (Kaffeeregal) als gestrichelte Kurve unter dem laufenden Bezug; je Bezug einmal
+// gelesen (key = Start des Bezugs)
+const beanRef = { key: null, curve: null };
+function loadBeanRef(key) {
+  if (beanRef.key === key) return;
+  beanRef.key = key;
+  api('/api/beans/active').then((r) => { if (beanRef.key === key) beanRef.curve = r.bean?.reference?.curve || null; }, () => {});
+}
+
 function shotTile({ wide, h: rows, full = false }) {
   const chart = h('div', { class: 'chart-box' });
   // Bildschirmfüllend: Kurve so groß wie ihre Fläche, im Maßstab 1,25 (Beschriftung aus der Entfernung lesbar)
@@ -591,7 +600,8 @@ function shotTile({ wide, h: rows, full = false }) {
       const mode = shotTimeMode(m.shotTime, 'home');
       const lt = running ? liveSeconds(m.shot, mode) : null;
       const secs = running ? lt.s : (shotSeconds(ls, mode) || 0);
-      chart.replaceChildren(shotChart(curve, { live: running, ...size() }));
+      loadBeanRef(running ? m.shot.startedAt : ls.startedAt || ls.endedAt);
+      chart.replaceChildren(shotChart(curve, { live: running, reference: beanRef.curve, ...size() }));
       const p = running ? m.pressure.pump : ls.maxPressure;
       const w = running ? m.scale.weight : ls.weight;
       const flow = running ? (m.scale.rate || m.flow.rate) : null;

@@ -2,7 +2,7 @@
 // Läuft im Server (Node) und in der Android-App im Direkt-Modus (Browser): Speicher, Logger und fetch werden übergeben.
 import { Emitter, MemoryStore } from './emitter.js';
 import { logger } from './log.js';
-import { dialIn, STRENGTH, shotPhases, taredCurve, curveYield, thinCurve, shotSeconds, shotTimeMode, SHOT_TIME_MODES, SHOT_TIME_PLACES, cupSize, cupAdvice, beanStock } from './shot-analysis.js';
+import { dialIn, STRENGTH, shotPhases, taredCurve, curveYield, thinCurve, shotSeconds, shotTimeMode, SHOT_TIME_MODES, SHOT_TIME_PLACES, cupSize, cupAdvice, beanStock, shotMetrics } from './shot-analysis.js';
 import { MACHINE_API, CLASSIC_SETTING_FIELDS, machineApiId, normalizeLive } from './machine-api.js';
 import { t, tRaw, locale, textEvent } from './i18n.js';
 
@@ -414,6 +414,9 @@ export class Machine extends Emitter {
     this._liveStarts = [];    // Startzeiten live erkannter Bezüge, die der Bezugszähler noch nicht mitgezählt hat
     this._lastDiag = null;
     this._shotClock = null;   // Fallback, wenn die Firmware keine EXTRACTION_TIME_MS liefert (alte Xenia)
+    // Druckprofil aus dem Rezept einer Bohne übernehmen: der Server setzt hier Grind-by-Sync ein (der Drehknopf der
+    // Mühle startet dann dieses Profil) – { available(): bool, apply(scriptId): Promise }; ohne (Direkt-Modus) null
+    this.profileTarget = null;
     this._repairHistory();
     this.state.lastShot = this.listedShots()[0] || null;
   }
@@ -707,6 +710,8 @@ export class Machine extends Emitter {
       volumeMl: s.flow.ml || s.flow.volume || null,
       maxPressure: round(maxPressure, 1),
       groupTemp: s.temp.group,
+      // Soll-Temperatur: die gemessene fällt während des Bezugs; ein Rezept aus der Referenz nimmt den Sollwert
+      ...(Number.isFinite(s.temp.groupSet) ? { groupSet: s.temp.groupSet } : {}),
       curve: thinCurve(curve, 300),
       ...(s.shot.script ? { script: s.shot.script } : {}),
     };
@@ -961,7 +966,8 @@ export class Machine extends Emitter {
     if (defDose && shot.doseDefaultG == null && shot.dose?.g == null && shot.notes?.doseG == null) shot.doseDefaultG = defDose;
     h.shots.unshift(shot);
     h.shots = h.shots.slice(0, 2000);
-    for (let i = 100; i < h.shots.length && h.shots[i].curve; i++) delete h.shots[i].curve;
+    // Kurven nur für die neuesten 100; Referenz-Bezüge behalten ihre (Vergleich, Kaffeeregal, Live-Kurve)
+    for (let i = 100; i < h.shots.length && h.shots[i].curve; i++) if (!h.shots[i].notes?.reference) delete h.shots[i].curve;
     this.history.save();
   }
 
@@ -1102,14 +1108,25 @@ export class Machine extends Emitter {
     this.history.save();
   }
 
-  // Bohnen mit Vorrat (beanStock) und der aktiven; photos: false lässt die Fotos weg (Detailansicht braucht nur die Namen)
-  listBeans({ photos = true } = {}) {
+  // Bohnen mit Vorrat (beanStock) und der aktiven; photos: false lässt die Fotos weg (Detailansicht braucht nur die Namen),
+  // refs: true gibt je Bohne ihren Referenz-Bezug mit (Kaffeeregal, Live-Kurve)
+  listBeans({ photos = true, refs = false } = {}) {
     this._syncBeans();
     const h = this.history.data;
-    const stock = beanStock(h.beans, this.listedShots(), { defaultDoseG: this.defaultDoseG });
+    const shots = this.listedShots();
+    const stock = beanStock(h.beans, shots, { defaultDoseG: this.defaultDoseG });
+    const ref = refs ? beanRefs(shots) : {};
     return h.beans
-      .map(({ photo, ...b }) => ({ ...b, ...(photos && photo ? { photo } : {}), ...(stock[b.name] ? { stock: stock[b.name] } : {}), ...(b.name === h.activeBean ? { active: true } : {}) }))
+      .map(({ photo, ...b }) => ({
+        ...b, ...(photos && photo ? { photo } : {}), ...(stock[b.name] ? { stock: stock[b.name] } : {}),
+        ...(ref[b.name] ? { reference: ref[b.name] } : {}), ...(b.name === h.activeBean ? { active: true } : {}),
+      }))
       .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  }
+
+  // Aktive Bohne ohne Foto, mit Referenz-Bezug (für die Live-Kurve auf Home); null = keine
+  activeBean() {
+    return this.listBeans({ photos: false, refs: true }).find((b) => b.active) || null;
   }
 
   // Name und Rösterei; dazu optional Röstdatum, Rezept, Foto und Vorrat. Felder, die fehlen (undefined), bleiben;
@@ -1179,7 +1196,7 @@ export class Machine extends Emitter {
       else hit.photo = cleanPhoto(photo);
     }
     this.history.save();
-    return { beans: this.listBeans() };
+    return { beans: this.listBeans({ refs: true }) };
   }
 
   deleteBean(name) {
@@ -1191,7 +1208,7 @@ export class Machine extends Emitter {
     list.splice(i, 1);
     if (h.activeBean === n) h.activeBean = null;
     this.history.save();
-    return { beans: this.listBeans() };
+    return { beans: this.listBeans({ refs: true }) };
   }
 
   // Aktive Bohne wählen (null = keine): Neue Bezüge tragen sie und ziehen von ihrem Vorrat ab. apply überträgt ihr
@@ -1208,11 +1225,12 @@ export class Machine extends Emitter {
     h.activeBean = hit ? hit.name : null;
     this.history.save();
     const recipe = apply && hit?.recipe ? await this._applyRecipe(hit.recipe) : null;
-    return { beans: this.listBeans(), recipe };
+    return { beans: this.listBeans({ refs: true }), recipe };
   }
 
-  // Rezept an die Maschine: Zielgewicht der Taste „Doppelt“ und Brühtemperatur (Gruppe und Kessel). Die Dosis gilt
-  // beim Bezug (_log), den Mahlgrad stellt man an der Mühle. Ein Fehler bricht nicht ab: Ergebnis je Teil.
+  // Rezept an die Maschine: Zielgewicht der Taste „Doppelt“, Brühtemperatur (Gruppe und Kessel) und – mit Server und
+  // Grind-by-Sync – das Druckprofil für den Drehknopf der Mühle. Die Dosis gilt beim Bezug (_log), den Mahlgrad stellt
+  // man an der Mühle. Ein Fehler bricht nicht ab: Ergebnis je Teil.
   async _applyRecipe(r) {
     const applied = [];
     const failed = [];
@@ -1230,7 +1248,21 @@ export class Machine extends Emitter {
       await this.switches().catch(() => null);
     }
     if (r.tempC != null) await run('tempC', () => this.setTemperature(r.tempC));
+    if ((r.scriptId != null || r.scriptTitle) && this.profileTarget?.available()) await run('scriptId', async () => this.profileTarget.apply(await this._profileId(r)));
     return { applied, failed };
+  }
+
+  // Skript-Nummer des Profils im Rezept. Liegt dort inzwischen ein anderes Skript (gelöscht, neu importiert), über den
+  // Titel suchen und die Nummer im Rezept nachziehen.
+  async _profileId(r) {
+    if (!r.scriptTitle) return r.scriptId;
+    const list = await this.scripts();
+    if (r.scriptId != null && list.some((s) => s.id === r.scriptId && s.title === r.scriptTitle)) return r.scriptId;
+    const hit = list.filter((s) => s.id >= 10 && s.title === r.scriptTitle).pop();
+    if (!hit) throw httpError(404, t('core.errors.recipeScriptGone', { title: r.scriptTitle }));
+    r.scriptId = hit.id;
+    this.history.save();
+    return hit.id;
   }
 
   // Protokoll-Einträge; Druckkurven nur für die ersten `curves` (Datenmenge)
@@ -2214,6 +2246,32 @@ export class Machine extends Emitter {
   }
 }
 
+// Referenz-Bezug je Bohne: der neueste als Referenz markierte, bevorzugt mit Kurve. Dazu, was ein Rezept daraus
+// übernehmen kann (Dosis, Zielgewicht der Taste „Doppelt“, Temperatur, Mahlgrad, Profil). shots: neueste zuerst.
+function beanRefs(shots) {
+  const out = {};
+  for (const s of shots) {
+    const name = s.notes?.bean;
+    if (!name || !s.notes.reference) continue;
+    const curve = s.curve?.length > 1 ? s.curve : null;
+    if (out[name] && (out[name].curve || !curve)) continue;
+    const m = shotMetrics(s);
+    out[name] = {
+      id: s.id, endedAt: s.endedAt, timeS: m.totalS, yieldG: m.yieldG, doseG: m.doseG, ratio: m.ratio,
+      targetG: s.cup?.size === 'double' ? s.cup.targetG : null, tempC: Number.isFinite(s.groupSet) ? s.groupSet : null,
+      grind: s.notes.grind ?? (s.dose?.ddd != null ? String(s.dose.ddd) : null),
+      // Grind-by-Sync startet ein Hilfsskript („GbS: Titel“): dann zählt nur der Titel des Profils
+      ...refScript(s.script),
+      curve: curve ? thinCurve(curve, 150) : null,
+    };
+  }
+  return out;
+}
+function refScript(sc) {
+  const gbs = /^GbS: /.test(sc?.title || '');
+  if (!sc || (!gbs && !(sc.id >= 10))) return { scriptId: null, scriptTitle: null };
+  return { scriptId: gbs ? null : sc.id, scriptTitle: sc.title ? sc.title.replace(/^GbS: /, '') : null };
+}
 function cleanBean(v) {
   const s = String(v ?? '').trim().replace(/[\u0000-\u001f]/g, '').slice(0, 60);
   if (!s) throw httpError(400, t('core.errors.beanNameMissing'));
@@ -2235,6 +2293,15 @@ function cleanRecipe(v) {
   num('tempC', 60, 96, 1, t('core.errors.groupTempRange'));
   const grind = String(v.grind ?? '').trim().replace(/[\u0000-\u001f]/g, '').slice(0, 12);
   if (grind) out.grind = grind;
+  // Druckprofil: Skript der Maschine. Der Titel findet es wieder, wenn sich die Nummer ändert (gelöscht, neu
+  // importiert), und zeigt es ohne Verbindung zur Maschine; ein Rezept aus einem Grind-by-Sync-Bezug kennt nur ihn.
+  if (v.scriptId !== undefined && v.scriptId !== null && v.scriptId !== '') {
+    const id = Number(v.scriptId);
+    if (!Number.isInteger(id) || id < 10 || id > 199) throw httpError(400, t('core.errors.recipeScript'));
+    out.scriptId = id;
+  }
+  const title = cleanRoaster(v.scriptTitle);
+  if (title) out.scriptTitle = title;
   return Object.keys(out).length ? out : null;
 }
 // Gramm für den Vorrat (ganze Gramm, min…5000)

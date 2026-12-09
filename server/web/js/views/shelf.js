@@ -1,7 +1,10 @@
-// Kaffeeregal: Bohnen mit Foto, Röstung, Vorrat und Rezept. Die aktive Bohne trägt sich bei jedem Bezug ein und zieht
-// ihre Dosis vom Vorrat ab; beim Aktiv setzen geht ihr Rezept (Zielgewicht, Temperatur) auf Wunsch an die Maschine.
-import { h, icon, fmt, fmtInt, snackbar, sheet, confirmDialog, switchEl } from '../ui.js';
-import { api, subscribe } from '../api.js';
+// Kaffeeregal: Bohnen mit Foto, Röstung, Vorrat, Rezept und Referenz-Bezug. Die aktive Bohne trägt sich bei jedem
+// Bezug ein und zieht ihre Dosis vom Vorrat ab; beim Aktiv setzen geht ihr Rezept (Zielgewicht, Temperatur, mit
+// Grind-by-Sync das Druckprofil) auf Wunsch an die Maschine.
+import { h, icon, fmt, fmtInt, ago, snackbar, sheet, confirmDialog, switchEl } from '../ui.js';
+import { api, store, subscribe, machineOn } from '../api.js';
+import { navigate } from '../app.js';
+import { shotChart } from '../gauge.js';
 import { roastAge } from '../../shared/shot-analysis.js';
 import { t } from '../../shared/i18n.js';
 
@@ -51,29 +54,54 @@ function beanFacts(b, { stock = true } = {}) {
   return { text: [b.roaster || null, stock ? stockText(st) : null, roast].filter(Boolean).join(' · '), badges };
 }
 
-// Rezept als Stichpunkte; machine = nur was an die Maschine geht (Zielgewicht, Temperatur)
-function recipeParts(r, { machine = false } = {}) {
+const hasProfile = (r) => r?.scriptId != null || Boolean(r?.scriptTitle);
+const profileName = (r) => r.scriptTitle || t('shots.beans.scriptN', { id: r.scriptId });
+
+// Rezept als Stichpunkte; machine = nur was an die Maschine geht (Zielgewicht, Temperatur, mit gbs das Profil)
+function recipeParts(r, { machine = false, gbs = false } = {}) {
   if (!r) return [];
   return [
     !machine && r.doseG != null ? t('shots.beans.recipeDose', { g: fmt(r.doseG, r.doseG % 1 ? 1 : 0) }) : null,
     r.targetG != null ? t('shots.beans.recipeTarget', { g: fmtInt(r.targetG) }) : null,
     r.tempC != null ? t('shots.beans.recipeTemp', { c: fmt(r.tempC, r.tempC % 1 ? 1 : 0) }) : null,
     !machine && r.grind ? t('shots.beans.recipeGrind', { grind: r.grind }) : null,
+    hasProfile(r) && (!machine || gbs) ? t('shots.beans.recipeProfile', { title: profileName(r) }) : null,
   ].filter(Boolean);
 }
 
-const PART = { get targetG() { return t('shots.beans.partTarget'); }, get tempC() { return t('shots.beans.partTemp'); } };
+const PART = {
+  get targetG() { return t('shots.beans.partTarget'); }, get tempC() { return t('shots.beans.partTemp'); },
+  get scriptId() { return t('shots.beans.partProfile'); },
+};
+
+// Skripte der Maschine, die als Druckprofil taugen (eigene, 10–199); null = nicht lesbar
+async function machineProfiles() {
+  try {
+    return (await api('/api/machine/scripts')).scripts.filter((s) => s.id >= 10 && s.id < 200);
+  } catch {
+    return null;
+  }
+}
+
+// Nummer des Profils auf der Maschine: wie beim Übertragen erst Nummer und Titel, sonst über den Titel
+function findProfile(list, r) {
+  return list.find((s) => s.id === r.scriptId && (!r.scriptTitle || s.title === r.scriptTitle))
+    || (r.scriptTitle ? list.filter((s) => s.title === r.scriptTitle).pop() : null) || null;
+}
 
 export function shelfView(root) {
   const activeBox = h('div', {});
   const listBox = h('div', {}, h('div', { class: 'empty' }, t('shots.list.loading')));
   root.append(activeBox, listBox);
   let beans = [];
+  let gbs = false; // Grind-by-Sync am Server: das Profil im Rezept wird das Profil des Drehknopfs der Mühle
   let open = null; // offenes Fenster einer Bohne: { name, close, body }
 
   async function load() {
     try {
-      beans = (await api('/api/beans')).beans;
+      const r = await api('/api/beans');
+      beans = r.beans;
+      gbs = r.profileTarget === 'gbs';
       paint();
     } catch (e) {
       listBox.replaceChildren(h('div', { class: 'empty' }, e.message));
@@ -133,7 +161,7 @@ export function shelfView(root) {
     const st = b.stock;
     const of = Math.max(b.stockG || 0, b.baseG ?? b.stockG ?? 0);
     const recipe = recipeParts(b.recipe);
-    const toMachine = recipeParts(b.recipe, { machine: true });
+    const toMachine = recipeParts(b.recipe, { machine: true, gbs });
     return h('div', { class: 'bean-panel' },
       h('div', { class: 'row bean-head' }, beanThumb(b, 'large'),
         h('div', { class: 'grow' }, h('h3', {}, b.name), f.text ? h('div', { class: 'small muted' }, f.text) : null,
@@ -154,8 +182,10 @@ export function shelfView(root) {
           : h('button', { class: 'chip', onclick: () => stockSheet(b, 'pack') }, icon('add', 's18'), t('shots.beans.stockStart')))),
       h('div', { class: 'bean-block' },
         h('div', { class: 'row' }, icon('tune', 's18'), h('div', { class: 'grow' }, recipe.length ? recipe.join(' · ') : h('span', { class: 'muted' }, t('shots.beans.recipeNone')))),
-        b.active && toMachine.length ? h('div', { class: 'chips bean-stock-actions' },
-          h('button', { class: 'chip', onclick: () => applyRecipe(b) }, icon('upload', 's18'), t('shots.beans.applyRecipe'))) : null),
+        b.active && (toMachine.length || hasProfile(b.recipe)) ? h('div', { class: 'chips bean-stock-actions' },
+          toMachine.length ? h('button', { class: 'chip', onclick: () => applyRecipe(b) }, icon('upload', 's18'), t('shots.beans.applyRecipe')) : null,
+          hasProfile(b.recipe) ? h('button', { class: 'chip', disabled: !machineOn(), onclick: () => startProfile(b) }, icon('play', 's18'), t('shots.beans.startProfile')) : null) : null),
+      refBlock(b),
       h('div', { class: 'row bean-actions' },
         b.active
           ? h('button', { class: 'btn text', onclick: () => deactivate() }, t('shots.beans.deactivate'))
@@ -164,9 +194,48 @@ export function shelfView(root) {
         h('button', { class: 'btn tonal', onclick: () => editBean(b) }, icon('edit', 's18'), t('shots.beans.edit'))));
   }
 
+  // Referenz-Bezug der Bohne: Kurve (öffnet den Bezug), Eckdaten und „Als Rezept übernehmen“
+  function refBlock(b) {
+    const ref = b.reference;
+    if (!ref) return h('div', { class: 'bean-block' }, h('div', { class: 'row' }, icon('profile', 's18'), h('div', { class: 'grow small muted' }, t('shots.beans.refNone'))));
+    const openShot = () => { open?.close(); navigate(`/bezuege/bezug?id=${encodeURIComponent(ref.id)}`); };
+    const facts = [
+      ago(ref.endedAt),
+      ref.yieldG != null ? (ref.doseG != null ? t('shots.beans.refYield', { dose: fmt(ref.doseG), yield: fmt(ref.yieldG) }) : t('shots.beans.refYieldOnly', { yield: fmt(ref.yieldG) })) : null,
+      ref.timeS != null ? t('shots.beans.refTime', { s: fmt(ref.timeS, 0) }) : null,
+      ref.scriptTitle || null,
+    ].filter(Boolean).join(' · ');
+    return h('div', { class: 'bean-block' },
+      h('div', { class: 'row' }, icon('profile', 's18'), h('div', { class: 'grow' }, h('div', {}, t('shots.beans.refTitle')), h('div', { class: 'small muted' }, facts))),
+      ref.curve ? h('div', { class: 'chart-box bean-ref-chart clickable', role: 'button', tabindex: 0, 'aria-label': t('shots.beans.refChart'), onclick: openShot, onkeydown: (e) => { if (e.key === 'Enter') openShot(); } },
+        shotChart(ref.curve, { width: 320, height: 110, minSeconds: 20 })) : null,
+      h('div', { class: 'chips bean-stock-actions' },
+        h('button', { class: 'chip', onclick: () => editBean(b, { fromRef: true }) }, icon('tune', 's18'), t('shots.beans.refUse')),
+        h('button', { class: 'chip', onclick: openShot }, icon('open', 's18'), t('shots.beans.refOpen'))));
+  }
+
+  // Druckprofil der aktiven Bohne jetzt starten (wie ein Skript unter Skripte)
+  async function startProfile(b) {
+    const list = await machineProfiles();
+    const hit = list && findProfile(list, b.recipe);
+    if (!hit) return snackbar(list ? t('shots.beans.profileGone', { title: profileName(b.recipe) }) : t('shots.beans.profileUnreadable'));
+    try {
+      await api(`/api/machine/scripts/${hit.id}/run`, { method: 'POST' });
+      snackbar(t('shots.scripts.started', { title: hit.title }), { action: t('shots.common.stop'), duration: 6000, onAction: async () => {
+        try {
+          await api('/api/machine/scripts/stop', { method: 'POST' });
+        } catch (e) {
+          snackbar(e.message);
+        }
+      } });
+    } catch (e) {
+      snackbar(e.status === 502 ? t('shots.common.startFailed') : e.message);
+    }
+  }
+
   // Aktiv setzen; mit Rezept für die Maschine erst fragen (Übertragen ist vorgewählt)
   async function activate(b) {
-    const parts = recipeParts(b.recipe, { machine: true });
+    const parts = recipeParts(b.recipe, { machine: true, gbs });
     let apply = true;
     if (parts.length) {
       const content = h('div', {},
@@ -254,7 +323,8 @@ export function shelfView(root) {
     });
   }
 
-  function editBean(existing = null) {
+  // fromRef: Rezept-Felder mit den Werten des Referenz-Bezugs vorbelegen (Speichern übernimmt sie)
+  function editBean(existing = null, { fromRef = false } = {}) {
     const name = h('input', { class: 'text', maxlength: 60, required: true, value: existing?.name || '', placeholder: t('shots.beans.namePlaceholder') });
     const roaster = h('input', { class: 'text', maxlength: 60, value: existing?.roaster || '', placeholder: t('shots.beans.roasterPlaceholder') });
     const roasted = h('input', { class: 'text', type: 'date', value: existing?.roastedAt || '', max: new Date().toISOString().slice(0, 10) });
@@ -266,6 +336,75 @@ export function shelfView(root) {
     const target = num(r.targetG, 1, 199, 1, t('shots.beans.targetLabel'));
     const temp = num(r.tempC, 60, 96, 0.1, t('shots.beans.tempLabel'));
     const grind = h('input', { class: 'text', maxlength: 12, value: r.grind || '', placeholder: t('shots.beans.grindPlaceholder') });
+    // Druckprofil: Skript der Maschine oder aus einer Datei importiert; cur = Auswahl { scriptId, scriptTitle }
+    let cur = { scriptId: r.scriptId ?? null, scriptTitle: r.scriptTitle ?? null };
+    let profiles = null; // Skripte der Maschine, null = (noch) nicht gelesen
+    let opts = [];
+    const profile = h('select', { class: 'text', 'aria-label': t('shots.beans.profileLabel'), onchange: () => {
+      cur = profile.value === '' ? { scriptId: null, scriptTitle: null } : { ...opts[Number(profile.value)] };
+    } });
+    const profileNote = h('p', { class: 'small muted', hidden: true });
+    const paintProfiles = () => {
+      opts = (profiles || []).map((p) => ({ scriptId: p.id, scriptTitle: p.title }));
+      const hit = profiles && hasProfile(cur) ? findProfile(profiles, cur) : null;
+      let sel = hit ? opts.findIndex((o) => o.scriptId === hit.id) : -1;
+      // Nicht (mehr) auf der Maschine oder Maschine nicht erreichbar: die Auswahl bleibt stehen
+      if (sel < 0 && hasProfile(cur)) {
+        opts.unshift({ ...cur });
+        sel = 0;
+      }
+      profile.replaceChildren(h('option', { value: '' }, t('shots.beans.profileNone')),
+        ...opts.map((o, i) => h('option', { value: String(i) }, profileName(o))));
+      profile.value = sel < 0 ? '' : String(sel);
+      if (sel >= 0) cur = { ...opts[sel] };
+    };
+    const loadProfiles = async () => {
+      profiles = await machineProfiles();
+      profileNote.hidden = profiles !== null;
+      profileNote.textContent = t('shots.beans.profileUnreadable');
+      paintProfiles();
+    };
+    paintProfiles();
+    loadProfiles();
+    const features = store.server?.features || {};
+    const profileFile = h('input', { type: 'file', accept: '.script,application/json,text/plain', hidden: true, onchange: () => importProfile() });
+    const importBtn = features.scriptEditor
+      ? h('button', { type: 'button', class: 'btn tonal', title: t('shots.beans.profileImportAria'), 'aria-label': t('shots.beans.profileImportAria'), onclick: () => profileFile.click() }, icon('upload', 's18'), h('span', { class: 'hide-narrow' }, t('shots.beans.profileImport')))
+      : null;
+    // Profil-Datei (Export aus Xenios oder der Original-Oberfläche) als neues Skript auf die Maschine und gleich wählen
+    async function importProfile() {
+      const f = profileFile.files?.[0];
+      profileFile.value = '';
+      if (!f) return;
+      if (f.size > 32 * 1024) return snackbar(t('shots.scripts.fileTooBig'));
+      importBtn.disabled = true;
+      try {
+        const res = await api('/api/machine/scripts/import', { method: 'POST', body: { file: await f.text() } });
+        profiles = await machineProfiles();
+        const made = (profiles || []).filter((p) => p.title === res.name).pop();
+        cur = made ? { scriptId: made.id, scriptTitle: made.title } : { scriptId: null, scriptTitle: res.name };
+        paintProfiles();
+        snackbar(t('shots.scripts.imported', { name: res.name, steps: res.steps }));
+      } catch (e) {
+        snackbar(e.message);
+      } finally {
+        importBtn.disabled = false;
+      }
+    }
+    // Werte des Referenz-Bezugs eintragen (nur was er kennt)
+    const ref = existing?.reference;
+    const fillFromRef = () => {
+      if (ref.doseG != null) dose.value = ref.doseG;
+      if (ref.targetG != null) target.value = ref.targetG;
+      if (ref.tempC != null) temp.value = ref.tempC;
+      if (ref.grind) grind.value = ref.grind;
+      if (hasProfile(ref)) {
+        cur = { scriptId: ref.scriptId, scriptTitle: ref.scriptTitle };
+        paintProfiles();
+      }
+    };
+    const refBtn = ref ? h('button', { type: 'button', class: 'btn text', onclick: () => { fillFromRef(); snackbar(t('shots.beans.refFilled')); } }, icon('profile', 's18'), t('shots.beans.refFill')) : null;
+    if (fromRef && ref) fillFromRef();
     // Foto: undefined = unverändert, null = entfernen, sonst die neue data:-URL
     let photo;
     const preview = h('div', { class: 'bean-photo-preview' });
@@ -298,12 +437,15 @@ export function shelfView(root) {
       field(t('shots.beans.roaster'), roaster),
       h('div', { class: 'grid2 even' }, field(t('shots.beans.roastedAt'), roasted), field(existing?.stock ? t('shots.beans.size') : t('shots.beans.stock'), stock)),
       h('p', { class: 'small muted' }, existing?.stock ? t('shots.beans.sizeHint') : t('shots.beans.stockHint')),
-      h('div', { class: 'section-title' }, t('shots.beans.recipe')),
+      h('div', { class: 'row shelf-head' }, h('div', { class: 'section-title grow' }, t('shots.beans.recipe')), refBtn),
       h('div', { class: 'grid2 even' }, field(t('shots.beans.doseLabel'), dose), field(t('shots.beans.targetLabel'), target), field(t('shots.beans.tempLabel'), temp), field(t('shots.beans.grindLabel'), grind)),
+      h('div', { class: 'field' }, h('span', {}, t('shots.beans.profileLabel')), h('div', { class: 'row bean-profile-row' }, profile, importBtn, profileFile)),
+      profileNote,
       h('p', { class: 'small muted' }, t('shots.beans.recipeHint')),
       err, ok, remove);
     const close = sheet(existing ? t('shots.beans.editTitle') : t('shots.beans.newTitle'), form);
-    setTimeout(() => name.focus(), 200);
+    // Vom Referenz-Bezug aus: gleich zum Rezept
+    setTimeout(() => (fromRef ? dose.scrollIntoView({ block: 'center' }) : name.focus()), 200);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       ok.disabled = true;
@@ -312,7 +454,7 @@ export function shelfView(root) {
         const body = {
           name: name.value.trim(), roaster: roaster.value.trim(), roastedAt: roasted.value || null,
           stockG: stock.value === '' ? null : Number(stock.value), ...(photo !== undefined ? { photo } : {}),
-          recipe: { doseG: n(dose), targetG: n(target), tempC: n(temp), grind: grind.value.trim() },
+          recipe: { doseG: n(dose), targetG: n(target), tempC: n(temp), grind: grind.value.trim(), scriptId: cur.scriptId, scriptTitle: cur.scriptTitle },
           ...(existing ? { rename: existing.name } : {}),
         };
         const res = await api('/api/beans', { method: existing ? 'PUT' : 'POST', body });

@@ -686,6 +686,10 @@ button.time-field { height: 48px; padding: 0 14px; border-radius: 8px; border: 1
 .bean-bar { height: 8px; border-radius: 4px; margin-top: 10px; }
 .bean-bar.low > i { background: var(--warning); }
 .bean-stock-actions { margin-top: 10px; }
+.bean-ref-chart { margin-top: 10px; cursor: pointer; border-radius: 12px; }
+.bean-ref-chart:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.bean-profile-row { gap: 8px; }
+.bean-profile-row > select { flex: 1; min-width: 0; }
 .bean-actions { flex-wrap: wrap; gap: 8px; }
 .shelf-head { margin: 20px 0 8px; }
 .shelf-head .section-title { margin: 0 4px; }

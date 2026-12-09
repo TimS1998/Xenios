@@ -20,6 +20,7 @@ test('Zählerabgleich mitten im Bezug: ein Eintrag mit Kurve und richtiger Numme
   const m = machine();
   m._checkCounter(354);
   m.state.counters = { extractions: 354 };
+  m.state.temp.groupSet = 93;
   m._applyLive(diag(1));
   m._applyLive(diag(3, 1000));
   m._applyLive(diag(3, 15000, { PU_LOADCELL_VOLUME: 20 }));
@@ -34,6 +35,7 @@ test('Zählerabgleich mitten im Bezug: ein Eintrag mit Kurve und richtiger Numme
   assert.equal(shots[0].no, 355);
   assert.equal(shots[0].estimated, undefined);
   assert.ok(shots[0].curve.length >= 3);
+  assert.equal(shots[0].groupSet, 93, 'Soll-Temperatur am Bezug');
   assert.equal(m.state.lastShot, shots[0]);
 });
 
@@ -446,6 +448,63 @@ test('Kaffeeregal: aktive Bohne zieht ab, Rezept an die Maschine', async () => {
   await m.setActiveBean('Kenia', { apply: false });
   m.deleteBean('Kenia');
   assert.equal(m.history.data.activeBean, null, 'entfernt: keine aktive mehr');
+});
+
+test('Kaffeeregal: Druckprofil im Rezept, Grind-by-Sync, Referenz-Bezug', async () => {
+  const m = machine();
+  m.switches = async () => ({});
+  m.setSwitches = async () => ({ ok: true, applied: true });
+  m.setTemperature = async () => ({ ok: true });
+  let machineScripts = [{ id: 12, title: 'Blooming' }, { id: 15, title: 'Slayer' }];
+  m.scripts = async () => machineScripts;
+  // Profil: Nummer 10–199, Titel bleibt; nur der Titel reicht auch (Rezept aus einem GbS-Bezug)
+  assert.throws(() => m.saveBean({ name: 'Kenia', recipe: { scriptId: 8 } }), /Skript-Nummer 10 bis 199/);
+  m.saveBean({ name: 'Kenia', recipe: { targetG: 36, scriptId: 12, scriptTitle: 'Blooming' } });
+  m.saveBean({ name: 'Brasil', recipe: { scriptTitle: 'Slayer' } });
+  assert.deepEqual(m.listBeans().find((b) => b.name === 'Brasil').recipe, { scriptTitle: 'Slayer' });
+  // Ohne Grind-by-Sync bleibt das Profil im Rezept (Profil starten), übertragen wird es nicht
+  assert.deepEqual((await m.setActiveBean('Kenia')).recipe, { applied: ['targetG'], failed: [] });
+  const chosen = [];
+  let gbsOn = true;
+  m.profileTarget = { available: () => gbsOn, apply: async (id) => { chosen.push(id); } };
+  assert.deepEqual((await m.setActiveBean('Kenia')).recipe, { applied: ['targetG', 'scriptId'], failed: [] });
+  assert.deepEqual((await m.setActiveBean('Brasil')).recipe, { applied: ['scriptId'], failed: [] });
+  assert.deepEqual(chosen, [12, 15], 'nur Titel: über den Titel gefunden');
+  // Neu importiert unter anderer Nummer: über den Titel finden und im Rezept nachziehen
+  machineScripts = [{ id: 12, title: 'Turbo' }, { id: 21, title: 'Blooming' }];
+  await m.setActiveBean('Kenia');
+  assert.equal(chosen.at(-1), 21);
+  assert.equal(m.listBeans().find((b) => b.name === 'Kenia').recipe.scriptId, 21);
+  machineScripts = [];
+  const gone = await m.setActiveBean('Kenia');
+  assert.deepEqual(gone.recipe.failed, [{ part: 'scriptId', error: 'Profil „Blooming“ ist nicht mehr auf der Maschine' }]);
+  gbsOn = false;
+
+  // Referenz je Bohne: der neueste markierte mit Kurve; Sollwert statt gemessener Temperatur, GbS-Profil über den Titel
+  const curve = [[0, 0, 0], [5, 9, 1], [28, 9, 36]];
+  const at = (min) => new Date(Date.now() - min * 60e3).toISOString();
+  m._log({ id: 'r1', endedAt: at(30), timeMs: 28000, weight: 36, groupTemp: 91.2, groupSet: 93, curve, cup: { size: 'double', targetG: 36 },
+    script: { id: 31, title: 'GbS: Blooming' }, notes: { bean: 'Kenia', reference: true, grind: '240' }, dose: { g: 18 } });
+  m._log({ id: 'r2', endedAt: at(10), timeMs: 30000, weight: 38, curve, notes: { bean: 'Kenia' } });
+  m._log({ id: 'b1', endedAt: at(5), timeMs: 25000, weight: 40, script: { id: 8, title: 'Doppelt' }, notes: { bean: 'Brasil', reference: true } });
+  const beans = m.listBeans({ refs: true });
+  const ref = beans.find((b) => b.name === 'Kenia').reference;
+  assert.equal(ref.id, 'r1');
+  assert.deepEqual({ doseG: ref.doseG, yieldG: ref.yieldG, targetG: ref.targetG, tempC: ref.tempC, grind: ref.grind, scriptId: ref.scriptId, scriptTitle: ref.scriptTitle },
+    { doseG: 18, yieldG: 36, targetG: 36, tempC: 93, grind: '240', scriptId: null, scriptTitle: 'Blooming' });
+  assert.equal(ref.curve.length, 3);
+  const b1 = beans.find((b) => b.name === 'Brasil').reference;
+  assert.deepEqual([b1.scriptId, b1.scriptTitle, b1.curve, b1.tempC], [null, null, null, null], 'eingebautes Skript ist kein Profil');
+  assert.equal(m.listBeans().find((b) => b.name === 'Kenia').reference, undefined, 'ohne refs keine Referenz');
+  assert.equal(m.activeBean().name, 'Kenia');
+  assert.equal(m.activeBean().reference.id, 'r1');
+  assert.equal(m.activeBean().photo, undefined);
+
+  // Referenz-Bezüge behalten ihre Kurve, auch wenn sie aus den neuesten 100 rutschen
+  for (let i = 0; i < 101; i++) m._log({ id: `n${i}`, endedAt: at(1), timeMs: 28000, curve });
+  const kept = m.history.data.shots;
+  assert.equal(kept.find((s) => s.id === 'r1').curve.length, 3);
+  assert.equal(kept.find((s) => s.id === 'r2').curve, undefined);
 });
 
 test('Kaffeeregal: Umstieg übernimmt die zuletzt notierte Bohne als aktive', () => {

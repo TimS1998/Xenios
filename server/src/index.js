@@ -79,6 +79,8 @@ export function createApp(cfg, hooks = {}) {
   const machine = new Machine(cfg);
   const grinder = new Grinder(cfg, { pinStore: new JsonStore(path.join(cfg.dataDir, 'grinder-pin.json'), {}) });
   const gbs = new GbsProxy(cfg, machine);
+  // Rezept einer Bohne (Kaffeeregal): ihr Druckprofil wird das Profil für den Drehknopf der Mühle
+  machine.profileTarget = { available: () => Boolean(cfg.gbs.enabled), apply: async (scriptId) => gbs.setChoice({ scriptId }) };
   const serveStatic = makeStatic(path.join(ROOT, 'web'));
   const streams = new Set();
   const setup = { code: cfg.auth.passwordHash ? null : makeSetupCode() };

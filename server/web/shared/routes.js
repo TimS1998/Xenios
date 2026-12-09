@@ -24,7 +24,8 @@ export function deviceRoutes(route, { machine, grinder, cfg }) {
     return { ...d, cup: await machine.cupAdvice(d.shot) };
   });
   route('PUT', '/api/shots/:id/notes', async ({ params, body }) => machine.annotateShot(params.id, body));
-  route('GET', '/api/beans', async () => ({ beans: machine.listBeans() }));
+  route('GET', '/api/beans', async () => ({ beans: machine.listBeans({ refs: true }), profileTarget: machine.profileTarget?.available() ? 'gbs' : null }));
+  route('GET', '/api/beans/active', async () => ({ bean: machine.activeBean() }));
   const bean = (b) => ({ name: b.name, roaster: b.roaster, roastedAt: b.roastedAt, stockG: b.stockG, refill: Boolean(b.refill), addG: b.addG, restG: b.restG, recipe: b.recipe, photo: b.photo });
   route('POST', '/api/beans', async ({ body }) => machine.saveBean(bean(body)));
   route('PUT', '/api/beans', async ({ body }) => machine.saveBean({ ...bean(body), rename: body.rename }));
