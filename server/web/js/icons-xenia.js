@@ -48,3 +48,8 @@ XENIA_ICONS.grinder = { vb: '0 0 16 16', els: [
   ['path', { fill: 'none', stroke: 'currentColor', 'stroke-width': 1, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', d: 'M5.75 6h4.5v6.25a1.25 1.25 0 0 1-1.25 1.25H7a1.25 1.25 0 0 1-1.25-1.25z' }],
   ['path', { fill: 'none', stroke: 'currentColor', 'stroke-width': 1, 'stroke-linecap': 'round', d: 'M8 8.5v2.5M4 15h8' }],
 ] };
+// Kaffeebohne (Kaffeeregal): Umriss mit Kerbe im Strich der übrigen
+XENIA_ICONS.bean = { vb: '0 0 16 16', els: [
+  ['ellipse', { fill: 'none', stroke: 'currentColor', 'stroke-width': 1, cx: 8, cy: 8, rx: 4.4, ry: 6.6, transform: 'rotate(45 8 8)' }],
+  ['path', { fill: 'none', stroke: 'currentColor', 'stroke-width': 1, 'stroke-linecap': 'round', d: 'M11.6 4.4c-2.1.8-1.7 3.1-3.6 3.6s-1.5 2.8-3.6 3.6' }],
+] };

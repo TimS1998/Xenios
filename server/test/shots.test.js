@@ -345,7 +345,7 @@ test('Nachtropf-Lernen in der Maschine: Ziel am Bezug, Hinweis, Ziel übernehmen
 test('Bohnen: Vorrat, Röstdatum, Foto', () => {
   const at = (h) => new Date(Date.now() - h * 3600e3).toISOString();
   const m = machine([
-    { id: 'c', endedAt: at(1), timeMs: 28000 }, // ohne Bohne: zählt zur zuletzt notierten (Kenia)
+    { id: 'c', endedAt: at(1), timeMs: 28000, notes: { bean: 'Kenia' } }, // ohne Dosis: Schnitt der Bohne
     { id: 'b', endedAt: at(2), timeMs: 28000, dose: { g: 18 }, notes: { bean: 'Kenia' } },
     { id: 'a', endedAt: at(30), timeMs: 28000, dose: { g: 18 }, notes: { bean: 'Kenia' } }, // vor der Packung
   ]);
@@ -358,12 +358,14 @@ test('Bohnen: Vorrat, Röstdatum, Foto', () => {
   kenia.stockAt = at(3);
   b = m.listBeans()[0];
   assert.deepEqual(b.stock, { usedG: 36, restG: 214, shots: 2, leftShots: 11, low: false });
-  // Gleiche Menge: Zähler bleibt; neue Packung (refill) setzt ihn zurück
+  // Packungsgröße ändern: Zähler bleibt; neue Packung (refill) setzt ihn zurück
   const since = kenia.stockAt;
-  m.saveBean({ name: 'Kenia', stockG: 250 });
+  m.saveBean({ name: 'Kenia', stockG: 500 });
   assert.equal(kenia.stockAt, since);
-  m.saveBean({ name: 'Kenia', refill: true });
+  assert.equal(m.listBeans()[0].stock.restG, 464);
+  m.saveBean({ name: 'Kenia', stockG: 250, refill: true });
   assert.equal(m.listBeans()[0].stock.shots, 0);
+  assert.equal(m.listBeans()[0].stock.restG, 250);
   assert.throws(() => m.saveBean({ name: 'Kenia', stockG: 0 }), /zwischen 1 und 5000 g/);
   assert.throws(() => m.saveBean({ name: 'Kenia', roastedAt: '2099-01-01' }), /Röstdatum/);
   assert.throws(() => m.saveBean({ name: 'Kenia', roastedAt: '30.11.2026' }), /Röstdatum/);
@@ -375,8 +377,95 @@ test('Bohnen: Vorrat, Röstdatum, Foto', () => {
   m.saveBean({ name: 'Kenya AA', rename: 'Kenia' });
   assert.equal(m.listBeans()[0].photo, 'data:image/jpeg;base64,AAAA', 'Umbenennen behält Foto und Vorrat');
   assert.equal(m.listBeans()[0].stockG, 250);
+  assert.equal(m.listBeans()[0].active, true, 'Umbenennen behält die aktive Bohne');
   m.saveBean({ name: 'Kenya AA', photo: null, stockG: null, roastedAt: '' });
   assert.deepEqual(Object.keys(m.history.data.beans.find((x) => x.name === 'Kenya AA')).sort(), ['name', 'roaster']);
+});
+
+test('Kaffeeregal: Nachfüllen, Rest korrigieren, Rezept', () => {
+  const at = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+  const m = machine([{ id: 'a', endedAt: at(1), timeMs: 28000, dose: { g: 18 }, notes: { bean: 'Kenia' } }]);
+  m.saveBean({ name: 'Kenia', stockG: 250 });
+  const kenia = m.history.data.beans.find((x) => x.name === 'Kenia');
+  kenia.stockAt = at(2);
+  assert.equal(m.listBeans()[0].stock.restG, 232);
+  m.saveBean({ name: 'Kenia', addG: 250 });
+  assert.equal(kenia.baseG, 482, 'Nachfüllen: Rest + neue Menge');
+  assert.equal(m.listBeans()[0].stock.restG, 482, 'ab jetzt gezählt');
+  assert.equal(kenia.stockG, 250, 'Packungsgröße bleibt');
+  m.saveBean({ name: 'Kenia', restG: 120 });
+  assert.equal(m.listBeans()[0].stock.restG, 120, 'Rest korrigiert');
+  assert.throws(() => m.saveBean({ name: 'Kenia', restG: -1 }), /zwischen 0 und 5000 g/);
+  m.saveBean({ name: 'Kenia', refill: true });
+  assert.equal(kenia.baseG, undefined, 'neue Packung: wieder voll');
+  assert.equal(m.listBeans()[0].stock.restG, 250);
+  // Rest ohne Packung startet den Vorrat
+  m.saveBean({ name: 'Brasil', restG: 300 });
+  assert.equal(m.listBeans().find((x) => x.name === 'Brasil').stock.restG, 300);
+  // Rezept
+  m.saveBean({ name: 'Kenia', recipe: { doseG: '18.25', targetG: 36.4, tempC: 93.04, grind: ' 250 ' } });
+  assert.deepEqual(kenia.recipe, { doseG: 18.3, targetG: 36, tempC: 93, grind: '250' });
+  assert.throws(() => m.saveBean({ name: 'Kenia', recipe: { tempC: 120 } }), /60 und 96/);
+  assert.throws(() => m.saveBean({ name: 'Kenia', recipe: { doseG: 50 } }), /3 bis 40/);
+  assert.throws(() => m.saveBean({ name: 'Kenia', recipe: 'x' }), /Rezept/);
+  m.saveBean({ name: 'Kenia', recipe: { doseG: '', grind: '' } });
+  assert.equal(kenia.recipe, undefined, 'leeres Rezept löscht');
+});
+
+test('Kaffeeregal: aktive Bohne zieht ab, Rezept an die Maschine', async () => {
+  const m = machine();
+  const writes = [];
+  m.switches = async () => ({});
+  m.setSwitches = async (b) => { writes.push(['switches', b]); return { ok: true, applied: true }; };
+  m.setTemperature = async (g) => { writes.push(['temp', g]); throw new Error('Maschine offline'); };
+  m.saveBean({ name: 'Kenia', stockG: 250, recipe: { doseG: 17, targetG: 36, tempC: 93, grind: '250' } });
+  m.saveBean({ name: 'Brasil', stockG: 500 });
+  assert.equal(m.listBeans().some((b) => b.active), false, 'ohne Bezüge keine aktive');
+  const r = await m.setActiveBean('Kenia');
+  assert.deepEqual(writes, [['switches', { doubleDoseG: 36 }], ['temp', 93]]);
+  assert.deepEqual(r.recipe, { applied: ['targetG'], failed: [{ part: 'tempC', error: 'Maschine offline' }] });
+  assert.equal(r.beans.find((b) => b.name === 'Kenia').active, true);
+  // Neuer Bezug trägt die aktive Bohne und die Dosis ihres Rezepts
+  m._log({ id: 'x', endedAt: new Date().toISOString(), timeMs: 28000 });
+  const shot = m.history.data.shots[0];
+  assert.equal(shot.notes.bean, 'Kenia');
+  assert.equal(shot.doseDefaultG, 17);
+  assert.deepEqual(m.listBeans().find((b) => b.name === 'Kenia').stock, { usedG: 17, restG: 233, shots: 1, leftShots: 13, low: false });
+  // Nur die eingetragene Bohne hält einen kurzen Bezug nicht in der Liste
+  m._log({ id: 'y', endedAt: new Date().toISOString(), timeMs: 4000 });
+  assert.equal(m.history.data.shots[0].notes.bean, 'Kenia');
+  assert.equal(m.listedShots().some((s) => s.id === 'y'), false);
+  // Ohne Übertragen und ohne aktive Bohne
+  writes.length = 0;
+  assert.equal((await m.setActiveBean('Brasil', { apply: false })).recipe, null);
+  assert.equal((await m.setActiveBean(null)).beans.some((b) => b.active), false);
+  assert.deepEqual(writes, []);
+  m._log({ id: 'z', endedAt: new Date().toISOString(), timeMs: 28000 });
+  assert.equal(m.history.data.shots[0].notes, undefined, 'keine aktive: keine Bohne');
+  await assert.rejects(m.setActiveBean('Gibt es nicht'), /nicht gefunden/);
+  await m.setActiveBean('Kenia', { apply: false });
+  m.deleteBean('Kenia');
+  assert.equal(m.history.data.activeBean, null, 'entfernt: keine aktive mehr');
+});
+
+test('Kaffeeregal: Umstieg übernimmt die zuletzt notierte Bohne als aktive', () => {
+  const at = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+  const shots = [
+    { id: 'd', endedAt: at(1), timeMs: 28000, dose: { g: 18 } },
+    { id: 'c', endedAt: at(2), timeMs: 28000, dose: { g: 18 }, notes: { bean: 'B' } },
+    { id: 'b', endedAt: at(3), timeMs: 28000, dose: { g: 18 } },
+    { id: 'a', endedAt: at(5), timeMs: 28000, dose: { g: 18 }, notes: { bean: 'A' } },
+  ];
+  const m = new Machine({ machine: { ...DEFAULTS.machine, url: 'http://127.0.0.1:9' }, features: DEFAULTS.features },
+    { history: new MemoryStore({ shots, beans: [{ name: 'A', roaster: '', stockG: 250, stockAt: at(10) }, { name: 'B', roaster: '', stockG: 250, stockAt: at(2.5) }] }) });
+  m._stopped = true;
+  assert.equal(m.history.data.activeBean, 'B');
+  const h = m.history.data.shots;
+  assert.equal(h[0].notes.bean, 'B', 'bisher der zuletzt notierten zugerechnet');
+  assert.equal(h[2].notes.bean, 'A');
+  const list = m.listBeans();
+  assert.equal(list.find((b) => b.name === 'A').stock.restG, 214);
+  assert.equal(list.find((b) => b.name === 'B').stock.restG, 214);
 });
 
 test('Bohnen-Vorrat und Röstalter (Rechnung)', () => {
@@ -388,12 +477,14 @@ test('Bohnen-Vorrat und Röstalter (Rechnung)', () => {
   assert.equal(roastAge(null, now), null);
   const beans = [{ name: 'A', stockG: 100, stockAt: new Date(now - 10 * day).toISOString() }, { name: 'B', stockG: 250, stockAt: new Date(now - 10 * day).toISOString() }];
   const s = (d, bean, dose) => ({ endedAt: new Date(now - d * day).toISOString(), ...(bean ? { notes: { bean } } : {}), ...(dose ? { dose: { g: dose } } : {}) });
-  // neueste zuerst: B gewechselt, davor A
-  const shots = [s(1, null, 18), s(2, 'B', 18), s(3, null, null), s(4, 'A', 17), s(5, null, 19)];
+  // neueste zuerst
+  const shots = [s(1, 'B', 18), s(2, 'B', 18), s(3, 'A', null), s(4, 'A', 17), s(5, null, 19), s(6, null, 19)];
   const st = beanStock(beans, shots);
   assert.deepEqual(st.B, { usedG: 36, restG: 214, shots: 2, leftShots: 11, low: false });
-  assert.deepEqual(st.A, { usedG: 34, restG: 66, shots: 2, leftShots: 3, low: true }, 'ohne Dosis: Schnitt der Bohne; davor ohne Bohne zählt nicht');
+  assert.deepEqual(st.A, { usedG: 34, restG: 66, shots: 2, leftShots: 3, low: true }, 'ohne Dosis: Schnitt der Bohne; ohne Bohne zählt nicht');
   assert.deepEqual(beanStock([{ name: 'A', stockG: 100, stockAt: beans[0].stockAt }], [s(1, 'A', null)], { defaultDoseG: 18 }).A.usedG, 18, 'sonst Standard-Dosis');
+  assert.deepEqual(beanStock([{ name: 'A', stockG: 100, stockAt: beans[0].stockAt, recipe: { doseG: 16 } }], [s(1, 'A', null)], { defaultDoseG: 18 }).A.usedG, 16, 'vorher Dosis des Rezepts');
+  assert.deepEqual(beanStock([{ name: 'A', stockG: 100, baseG: 40, stockAt: beans[0].stockAt }], [s(1, 'A', 18)]).A.restG, 22, 'Start: nachgefüllt oder korrigiert');
   assert.deepEqual(beanStock([{ name: 'A' }], shots), {}, 'ohne Packung kein Vorrat');
   assert.equal(beanStock([{ name: 'C', stockG: 100, stockAt: beans[0].stockAt }], [s(1, 'C', null), s(20, 'X', 16)]).C.usedG, 16, 'sonst Schnitt der letzten Bezüge mit Dosis');
 });

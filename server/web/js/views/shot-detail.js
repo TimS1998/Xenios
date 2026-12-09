@@ -330,7 +330,7 @@ function paint(root, d, close, onChange, page = false) {
 }
 
 // Schnellbewertung direkt nach dem Bezug: Geschmack, Stärke, Bohne, Mahlgrad → Empfehlung für den nächsten Bezug.
-// Bohne und Mahlgrad werden vom letzten Bezug übernommen (meist unverändert).
+// Bohne: die eingetragene (aktive), Mahlgrad vom letzten Bezug (meist unverändert).
 export async function quickRate(id, { taste = null, onChange } = {}) {
   let d;
   try {
@@ -344,7 +344,7 @@ export async function quickRate(id, { taste = null, onChange } = {}) {
   const m = shotMetrics(shot);
   const secs = shotSeconds(shot, shotTimeMode(store.machine?.shotTime, 'shots'));
   const facts = [secs !== null ? `${fmt(secs)} s` : null, m.yieldG !== null ? `${fmt(m.yieldG)} g` : null, m.ratio !== null ? `1:${fmt(m.ratio)}` : null, shot.script?.title || null].filter(Boolean).join(' · ');
-  const bean = beanField(d.beans, n.bean || d.beans[0]?.name || '');
+  const bean = beanField(d.beans, n.bean || d.beans.find((b) => b.active)?.name || '');
   const grind = grindField(n.grind || '', d.lastGrind);
   const body = h('div', { class: 'quick-rate' });
   const save = h('button', { class: 'btn filled wide', onclick: submit }, icon('check', 's18'), t('shots.quick.getAdvice'));

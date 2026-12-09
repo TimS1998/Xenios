@@ -673,6 +673,25 @@ button.time-field { height: 48px; padding: 0 14px; border-radius: 8px; border: 1
 .bean-photo-row { gap: 12px; align-items: center; }
 .bean-photo-row .grow > * + * { margin-top: 6px; }
 .bean-stock-row { gap: 8px; align-items: center; }
+/* Kaffeeregal: Karte der aktiven Bohne bzw. Fenster einer Bohne (Vorrat, Rezept, Aktionen) */
+.grid2.even { grid-template-columns: 1fr 1fr; }
+.bean-active.none .title { font-size: 16px; }
+.bean-panel > * + * { margin-top: 14px; }
+.bean-head { align-items: flex-start; }
+.bean-head h3 { margin: 2px 0 4px; font-size: 20px; overflow-wrap: anywhere; }
+.sheet .bean-head h3 { display: none; }
+.bean-block { padding-top: 12px; border-top: 1px solid var(--outline-variant); }
+.bean-block > .row { gap: 10px; }
+.bean-block > .row > svg { color: var(--on-surface-variant); }
+.bean-bar { height: 8px; border-radius: 4px; margin-top: 10px; }
+.bean-bar.low > i { background: var(--warning); }
+.bean-stock-actions { margin-top: 10px; }
+.bean-actions { flex-wrap: wrap; gap: 8px; }
+.shelf-head { margin: 20px 0 8px; }
+.shelf-head .section-title { margin: 0 4px; }
+.bean-thumb.large > svg.icon.xi { width: 32px; height: 32px; }
+.shelf-empty { margin: 4px 4px 12px; }
+@media (max-width: 420px) { .bean-item .hide-narrow { display: none; } }
 .field-row { display: flex; align-items: flex-end; gap: 8px; }
 .field-row > .field { flex: 1; min-width: 0; }
 .field-row .btn { height: 48px; padding: 0 16px; }

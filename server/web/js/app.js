@@ -6,6 +6,7 @@ import { dashboardView } from './views/dashboard.js';
 import { scriptsView, scriptNewView, scriptEditView, profileBuilderView, discoverView } from './views/scripts.js';
 import { controlsView, paddleView } from './views/controls.js';
 import { shotsView } from './views/shots.js';
+import { shelfView } from './views/shelf.js';
 import { timerView } from './views/timer.js';
 import { grinderView } from './views/grinder.js';
 import { settingsView, machineSettingsView, appearanceView, viewPrefsView, shotPrefsView, firmwareView } from './views/settings.js';
@@ -26,6 +27,7 @@ const ROUTES = [
   // Home ist das Dashboard (frühere eigene Startseite entfällt; /dashboard leitet hierher)
   named({ path: '/', icon: 'home', view: dashboardView, wide: true }, () => t('app.nav.home'), () => 'Xenios'),
   named({ path: '/bezuege', icon: 'coffeeLine', view: shotsView }, () => t('app.nav.shots')),
+  named({ path: '/regal', icon: 'bean', view: shelfView }, () => t('app.nav.shelf'), undefined, () => t('app.nav.shelfShort')),
   named({ path: '/skripte', icon: 'list', view: scriptsView }, () => t('app.nav.scripts')),
   named({ path: '/steuerung', icon: 'toggleTile', view: controlsView, feature: 'settings' }, () => t('app.nav.controls')),
   named({ path: '/paddle', icon: 'speed', view: paddleView, feature: 'paddle' }, () => t('app.nav.paddle')),

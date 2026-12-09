@@ -396,22 +396,21 @@ export function roastAge(roastedAt, now = Date.now()) {
   return { days, state: days < ROAST.restDays ? 'rest' : days > ROAST.oldDays ? 'old' : 'good' };
 }
 
-// Verbrauch je Bohne seit der eingetragenen Packung (stockG ab stockAt). Bezüge ohne Bohne zählen zur zuletzt
-// notierten – die steckt meist noch in der Mühle. Ohne bekannte Dosis gilt der Schnitt der übrigen Bezüge dieser
-// Bohne, sonst die Standard-Dosis, sonst der Schnitt der letzten Bezüge mit Dosis.
+// Verbrauch je Bohne seit dem eingetragenen Vorrat (ab stockAt): jeder Bezug mit dieser Bohne – die aktive Bohne trägt
+// sich beim Bezug ein. Start: baseG (nachgefüllt oder korrigiert), sonst die Packung stockG. Ohne bekannte Dosis gilt der
+// Schnitt der übrigen Bezüge dieser Bohne, sonst die Dosis ihres Rezepts, sonst die Standard-Dosis, sonst der Schnitt der
+// letzten Bezüge mit Dosis.
 // shots: neueste zuerst. Ergebnis: { [Name]: { usedG, restG, shots, leftShots, low } }
 export function beanStock(beans, shots, { defaultDoseG = null } = {}) {
-  const open = new Map((beans || []).filter((b) => b.stockG > 0 && Number.isFinite(Date.parse(b.stockAt)))
+  const startOf = (b) => Number(b.baseG ?? b.stockG);
+  const open = new Map((beans || []).filter((b) => startOf(b) >= 0 && Number.isFinite(Date.parse(b.stockAt)))
     .map((b) => [b.name, { since: Date.parse(b.stockAt), doses: [], unknown: 0 }]));
   if (!open.size) return {};
   const doseOf = (s) => Number(s.notes?.doseG ?? s.dose?.g ?? s.doseDefaultG);
   const recent = (shots || []).map(doseOf).filter((d) => d > 0).slice(0, 20);
   const fallback = defaultDoseG > 0 ? defaultDoseG : recent.length ? avg(recent) : null;
-  let current = null;
-  for (let i = (shots?.length || 0) - 1; i >= 0; i--) {
-    const s = shots[i];
-    if (s.notes?.bean) current = s.notes.bean;
-    const u = open.get(current);
+  for (const s of shots || []) {
+    const u = open.get(s.notes?.bean);
     if (!u || !(Date.parse(s.endedAt) >= u.since)) continue;
     const dose = doseOf(s);
     if (dose > 0) u.doses.push(dose);
@@ -421,9 +420,9 @@ export function beanStock(beans, shots, { defaultDoseG = null } = {}) {
   for (const b of beans) {
     const u = open.get(b.name);
     if (!u) continue;
-    const per = u.doses.length ? avg(u.doses) : fallback;
+    const per = u.doses.length ? avg(u.doses) : b.recipe?.doseG > 0 ? b.recipe.doseG : fallback;
     const usedG = u.doses.reduce((x, y) => x + y, 0) + (per ? u.unknown * per : 0);
-    const restG = Math.max(0, b.stockG - usedG);
+    const restG = Math.max(0, startOf(b) - usedG);
     const leftShots = per ? Math.floor(restG / per) : null;
     out[b.name] = { usedG: r1(usedG), restG: r1(restG), shots: u.doses.length + u.unknown, leftShots, low: leftShots !== null && leftShots <= LOW_SHOTS };
   }

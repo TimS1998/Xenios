@@ -63,7 +63,7 @@ test('Bewertung speichern, prüfen und Vergleichskurven wählen', () => {
   const d = m.shotDetail('c');
   assert.deepEqual(d.compare.map((s) => s.id), ['b', 'a'], 'erst gleiches Skript, dann die übrigen');
   assert.equal(d.reference.id, 'b', 'Referenz zur selben Bohne');
-  assert.deepEqual(d.beans, [{ name: 'Kenia', roaster: '' }]);
+  assert.deepEqual(d.beans, [{ name: 'Kenia', roaster: '', active: true }], 'zuletzt notierte Bohne ist aktiv');
   assert.match(m.shotsCsv(), /Dosis \(g\);Verhältnis 1:;Rezept Mühle;Skript;Bohne;Mahlgrad;Bewertung;Geschmack;Stärke;Notiz/);
   assert.match(m.shotsCsv(), /"Blooming";"Kenia";;4;ausgewogen;;/);
 });
@@ -274,7 +274,7 @@ test('Bewertung mit Stärke und Mahlgrad liefert die Empfehlung', () => {
 
 test('Bohnen anlegen, umbenennen, löschen; Bewertung legt an', () => {
   const m = machine([{ id: 'a', endedAt: iso(1), timeMs: 25000, notes: { bean: 'Alt' } }]);
-  assert.deepEqual(m.listBeans(), [{ name: 'Alt', roaster: '' }]);
+  assert.deepEqual(m.listBeans(), [{ name: 'Alt', roaster: '', active: true }]);
   m.saveBean({ name: 'Kenia AA', roaster: 'Rösterei X' });
   assert.equal(m.listBeans().length, 2);
   m.saveBean({ name: 'Kenia', rename: 'Kenia AA', roaster: 'Rösterei X' });
@@ -285,6 +285,7 @@ test('Bohnen anlegen, umbenennen, löschen; Bewertung legt an', () => {
   assert.equal(m.history.data.shots[0].notes.bean, 'Kenia Nyeri');
   m.deleteBean('Alt');
   assert.deepEqual(m.listBeans().map((b) => b.name), ['Kenia Nyeri']);
+  assert.equal(m.history.data.activeBean, null);
   assert.throws(() => m.saveBean({ name: '' }), /Name fehlt/);
   assert.throws(() => m.deleteBean('gibt-es-nicht'), /nicht gefunden/);
 });

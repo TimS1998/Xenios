@@ -952,8 +952,12 @@ export class Machine extends Emitter {
   // Bezugs-Protokoll: bis zu 2000 Einträge, Druckkurven nur für die neuesten 100 (Speicherplatz)
   _log(shot) {
     const h = this.history.data;
-    // Ohne Mühle und eigene Angabe gilt die Standard-Dosis – auch für nachträglich (über den Zähler) erfasste Bezüge
-    const defDose = this.defaultDoseG;
+    // Aktive Bohne (Kaffeeregal) eintragen: sie zieht den Bezug von ihrem Vorrat ab
+    const active = h.activeBean ? (h.beans || []).find((b) => b.name === h.activeBean) : null;
+    if (active && !shot.notes?.bean) shot.notes = { ...(shot.notes || {}), bean: active.name };
+    // Ohne Mühle und eigene Angabe gilt die Dosis aus dem Rezept der aktiven Bohne, sonst die Standard-Dosis – auch für
+    // nachträglich (über den Zähler) erfasste Bezüge
+    const defDose = active?.recipe?.doseG ?? this.defaultDoseG;
     if (defDose && shot.doseDefaultG == null && shot.dose?.g == null && shot.notes?.doseG == null) shot.doseDefaultG = defDose;
     h.shots.unshift(shot);
     h.shots = h.shots.slice(0, 2000);
@@ -1042,7 +1046,7 @@ export class Machine extends Emitter {
     // Zu kurze Einträge aus älteren Versionen (Spülen, Rückspülen), solange niemand etwas dazu notiert hat
     for (let i = list.length - 1; i >= 0; i--) {
       const s = list[i];
-      if (s.timeMs && s.timeMs < Math.min(MIN_SHOT_MS, this.minShotMs) && !s.notes && !s.dose) {
+      if (s.timeMs && s.timeMs < Math.min(MIN_SHOT_MS, this.minShotMs) && !noted(s) && !s.dose) {
         list.splice(i, 1);
         removed++;
       }
@@ -1063,37 +1067,59 @@ export class Machine extends Emitter {
     this._syncBeans();
   }
 
-  // Bohnen: eigene Liste. Einmalig Namen aus älteren Bewertungen übernehmen; danach nur noch über saveBean.
+  // Bohnen (Kaffeeregal): eigene Liste. Einmalig Namen aus älteren Bewertungen übernehmen; danach nur noch über saveBean.
   _syncBeans() {
     const h = this.history.data;
-    if (Array.isArray(h.beans)) return;
-    const have = new Set();
-    h.beans = [];
-    for (const s of h.shots || []) {
-      const n = String(s.notes?.bean || '').trim();
-      if (n && !have.has(n)) {
-        h.beans.push({ name: n, roaster: '' });
-        have.add(n);
+    if (!Array.isArray(h.beans)) {
+      const have = new Set();
+      h.beans = [];
+      for (const s of h.shots || []) {
+        const n = String(s.notes?.bean || '').trim();
+        if (n && !have.has(n)) {
+          h.beans.push({ name: n, roaster: '' });
+          have.add(n);
+        }
       }
+      this.history.save();
     }
+    if (h.activeBean === undefined) this._adoptActiveBean();
+  }
+
+  // Einmalig (2.12): Bisher zählten Bezüge ohne Bohne zur zuletzt notierten. Jetzt trägt jeder neue Bezug die aktive
+  // Bohne. Aktiv wird die zuletzt notierte; die bisher ihr zugerechneten Bezüge seit der Packung bekommen sie eingetragen,
+  // damit der Vorrat gleich bleibt.
+  _adoptActiveBean() {
+    const h = this.history.data;
+    const since = new Map(h.beans.filter((b) => Number.isFinite(Date.parse(b.stockAt))).map((b) => [b.name, Date.parse(b.stockAt)]));
+    const shots = this.listedShots();
+    let current = null;
+    for (let i = shots.length - 1; i >= 0; i--) {
+      const s = shots[i];
+      if (s.notes?.bean) current = s.notes.bean;
+      else if (current && Date.parse(s.endedAt) >= since.get(current)) s.notes = { ...(s.notes || {}), bean: current };
+    }
+    h.activeBean = h.beans.some((b) => b.name === current) ? current : null;
     this.history.save();
   }
 
-  // Bohnen mit Vorrat (beanStock); photos: false lässt die Fotos weg (Detailansicht braucht nur die Namen)
+  // Bohnen mit Vorrat (beanStock) und der aktiven; photos: false lässt die Fotos weg (Detailansicht braucht nur die Namen)
   listBeans({ photos = true } = {}) {
     this._syncBeans();
-    const stock = beanStock(this.history.data.beans, this.listedShots(), { defaultDoseG: this.defaultDoseG });
-    return this.history.data.beans
-      .map(({ photo, ...b }) => ({ ...b, ...(photos && photo ? { photo } : {}), ...(stock[b.name] ? { stock: stock[b.name] } : {}) }))
+    const h = this.history.data;
+    const stock = beanStock(h.beans, this.listedShots(), { defaultDoseG: this.defaultDoseG });
+    return h.beans
+      .map(({ photo, ...b }) => ({ ...b, ...(photos && photo ? { photo } : {}), ...(stock[b.name] ? { stock: stock[b.name] } : {}), ...(b.name === h.activeBean ? { active: true } : {}) }))
       .sort((a, b) => a.name.localeCompare(b.name, 'de'));
   }
 
-  // Name und Rösterei; dazu optional Röstdatum, Packung (stockG; neue Menge oder refill = neue Packung ab jetzt) und Foto.
-  // Felder, die fehlen (undefined), bleiben; null bzw. '' löscht.
-  saveBean({ name, roaster, rename, roastedAt, stockG, refill, photo }) {
+  // Name und Rösterei; dazu optional Röstdatum, Rezept, Foto und Vorrat. Felder, die fehlen (undefined), bleiben;
+  // null bzw. '' löscht. Vorrat: stockG = Packungsgröße, die erste Angabe startet ihn. Danach zählt der Verbrauch ab
+  // stockAt, und zwar ab: refill = neue Packung (voll), addG = nachfüllen (Rest + addG), restG = Rest korrigieren.
+  saveBean({ name, roaster, rename, roastedAt, stockG, refill, addG, restG, recipe, photo }) {
     const n = cleanBean(name);
     this._syncBeans();
-    const list = this.history.data.beans;
+    const h = this.history.data;
+    const list = h.beans;
     let hit;
     if (rename) {
       const from = cleanBean(rename);
@@ -1101,7 +1127,8 @@ export class Machine extends Emitter {
       if (!hit) throw httpError(404, t('core.errors.beanNotFound'));
       if (n !== from && list.some((b) => b.name === n)) throw httpError(409, t('core.errors.beanExists', { name: n }));
       hit.name = n;
-      for (const s of this.history.data.shots) {
+      if (h.activeBean === from) h.activeBean = n;
+      for (const s of h.shots) {
         if (s.notes?.bean === from) s.notes.bean = n;
       }
     } else {
@@ -1114,16 +1141,38 @@ export class Machine extends Emitter {
       if (drop(roastedAt)) delete hit.roastedAt;
       else hit.roastedAt = cleanDay(roastedAt);
     }
-    if (stockG !== undefined || refill) {
-      if (drop(stockG)) {
-        delete hit.stockG;
-        delete hit.stockAt;
-      } else {
-        const g = stockG === undefined ? hit.stockG : Number(stockG);
-        if (!(g >= 1 && g <= 5000)) throw httpError(400, t('core.errors.stockRange'));
-        if (refill || round(g, 0) !== hit.stockG) hit.stockAt = new Date().toISOString();
-        hit.stockG = round(g, 0);
+    if (stockG !== undefined && drop(stockG)) {
+      delete hit.stockG;
+      delete hit.stockAt;
+      delete hit.baseG;
+    } else {
+      // Rest jetzt, vor jeder Änderung (fürs Nachfüllen)
+      const rest = beanStock([hit], this.listedShots(), { defaultDoseG: this.defaultDoseG })[hit.name]?.restG ?? 0;
+      let fresh = Boolean(refill);
+      if (stockG !== undefined) {
+        if (!Number.isFinite(Date.parse(hit.stockAt))) fresh = true;
+        hit.stockG = cleanGrams(stockG, 1);
       }
+      const now = new Date().toISOString();
+      if (fresh) {
+        if (!hit.stockG) throw httpError(400, t('core.errors.stockRange'));
+        hit.stockAt = now;
+        delete hit.baseG;
+      } else if (addG !== undefined && !drop(addG)) {
+        const add = cleanGrams(addG, 1);
+        hit.baseG = cleanGrams(rest + add, 1);
+        hit.stockAt = now;
+        hit.stockG ??= add;
+      } else if (restG !== undefined && !drop(restG)) {
+        hit.baseG = cleanGrams(restG, 0);
+        hit.stockAt = now;
+        if (!hit.stockG && hit.baseG) hit.stockG = hit.baseG;
+      }
+    }
+    if (recipe !== undefined) {
+      const r = cleanRecipe(recipe);
+      if (r) hit.recipe = r;
+      else delete hit.recipe;
     }
     if (photo !== undefined) {
       if (drop(photo)) delete hit.photo;
@@ -1135,12 +1184,53 @@ export class Machine extends Emitter {
 
   deleteBean(name) {
     const n = cleanBean(name);
-    const list = this.history.data.beans || [];
+    const h = this.history.data;
+    const list = h.beans || [];
     const i = list.findIndex((b) => b.name === n);
     if (i < 0) throw httpError(404, t('core.errors.beanNotFound'));
     list.splice(i, 1);
+    if (h.activeBean === n) h.activeBean = null;
     this.history.save();
     return { beans: this.listBeans() };
+  }
+
+  // Aktive Bohne wählen (null = keine): Neue Bezüge tragen sie und ziehen von ihrem Vorrat ab. apply überträgt ihr
+  // Rezept an die Maschine (siehe _applyRecipe); auch für die schon aktive Bohne, um es erneut zu übertragen.
+  async setActiveBean(name, { apply = true } = {}) {
+    this._syncBeans();
+    const h = this.history.data;
+    let hit = null;
+    if (name !== null && name !== undefined && name !== '') {
+      const n = cleanBean(name);
+      hit = h.beans.find((b) => b.name === n);
+      if (!hit) throw httpError(404, t('core.errors.beanNotFound'));
+    }
+    h.activeBean = hit ? hit.name : null;
+    this.history.save();
+    const recipe = apply && hit?.recipe ? await this._applyRecipe(hit.recipe) : null;
+    return { beans: this.listBeans(), recipe };
+  }
+
+  // Rezept an die Maschine: Zielgewicht der Taste „Doppelt“ und Brühtemperatur (Gruppe und Kessel). Die Dosis gilt
+  // beim Bezug (_log), den Mahlgrad stellt man an der Mühle. Ein Fehler bricht nicht ab: Ergebnis je Teil.
+  async _applyRecipe(r) {
+    const applied = [];
+    const failed = [];
+    const run = async (part, fn) => {
+      try {
+        const res = await fn();
+        if (res?.applied === false) failed.push({ part, error: t('core.errors.recipeNotApplied') });
+        else applied.push(part);
+      } catch (e) {
+        failed.push({ part, error: e.message });
+      }
+    };
+    if (r.targetG != null) {
+      await run('targetG', () => this.setSwitches({ doubleDoseG: r.targetG }));
+      await this.switches().catch(() => null);
+    }
+    if (r.tempC != null) await run('tempC', () => this.setTemperature(r.tempC));
+    return { applied, failed };
   }
 
   // Protokoll-Einträge; Druckkurven nur für die ersten `curves` (Datenmenge)
@@ -1221,7 +1311,7 @@ export class Machine extends Emitter {
     const min = this.minShotMs;
     // Zu kurz oder Dauer unbekannt (nachträglich erkannt, ohne Bezugszeit) → nicht listen, außer bewertet/mit Dosis
     const short = (s) => (s.timeMs ? s.timeMs < min : Boolean(s.estimated)) || (s.timeMs === 0);
-    return this.history.data.shots.filter((s) => !(short(s) && !s.notes && !s.dose));
+    return this.history.data.shots.filter((s) => !(short(s) && !noted(s) && !s.dose));
   }
 
   shots(limit = 30, { curves = limit } = {}) {
@@ -2129,6 +2219,32 @@ function cleanBean(v) {
   if (!s) throw httpError(400, t('core.errors.beanNameMissing'));
   return s;
 }
+// Rezept einer Bohne: Dosis (g), Zielgewicht der Taste „Doppelt“ (g), Brühtemperatur (°C), Mahlgrad (Text wie notiert)
+function cleanRecipe(v) {
+  if (v === null || v === '') return null;
+  if (typeof v !== 'object' || Array.isArray(v)) throw httpError(400, t('core.errors.recipe'));
+  const out = {};
+  const num = (k, min, max, digits, msg) => {
+    if (v[k] === undefined || v[k] === null || v[k] === '') return;
+    const n = Number(v[k]);
+    if (!Number.isFinite(n) || n < min || n > max) throw httpError(400, msg);
+    out[k] = round(n, digits);
+  };
+  num('doseG', 3, 40, 1, t('core.errors.recipeDose'));
+  num('targetG', 1, 199, 0, t('core.errors.weightRange'));
+  num('tempC', 60, 96, 1, t('core.errors.groupTempRange'));
+  const grind = String(v.grind ?? '').trim().replace(/[\u0000-\u001f]/g, '').slice(0, 12);
+  if (grind) out.grind = grind;
+  return Object.keys(out).length ? out : null;
+}
+// Gramm für den Vorrat (ganze Gramm, min…5000)
+function cleanGrams(v, min) {
+  const g = Number(v);
+  if (!Number.isFinite(g) || g < min || g > 5000) throw httpError(400, t(min ? 'core.errors.stockRange' : 'core.errors.restRange'));
+  return Math.round(g);
+}
+// Eigene Notizen zum Bezug; die automatisch eingetragene Bohne allein zählt nicht (kurze Bezüge bleiben ausgeblendet)
+const noted = (s) => Object.keys(s.notes || {}).some((k) => k !== 'bean');
 function cleanRoaster(v) {
   return String(v ?? '').trim().replace(/[\u0000-\u001f]/g, '').slice(0, 60);
 }

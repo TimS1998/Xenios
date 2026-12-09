@@ -31,6 +31,8 @@ export default {
   nav: {
     home: 'Home',
     shots: 'Shots',
+    shelf: 'Coffee shelf',
+    shelfShort: 'Shelf',
     scripts: 'Scripts',
     controls: 'Controls',
     paddle: 'Paddle',

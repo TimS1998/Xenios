@@ -25,9 +25,10 @@ export function deviceRoutes(route, { machine, grinder, cfg }) {
   });
   route('PUT', '/api/shots/:id/notes', async ({ params, body }) => machine.annotateShot(params.id, body));
   route('GET', '/api/beans', async () => ({ beans: machine.listBeans() }));
-  const bean = (b) => ({ name: b.name, roaster: b.roaster, roastedAt: b.roastedAt, stockG: b.stockG, refill: Boolean(b.refill), photo: b.photo });
+  const bean = (b) => ({ name: b.name, roaster: b.roaster, roastedAt: b.roastedAt, stockG: b.stockG, refill: Boolean(b.refill), addG: b.addG, restG: b.restG, recipe: b.recipe, photo: b.photo });
   route('POST', '/api/beans', async ({ body }) => machine.saveBean(bean(body)));
   route('PUT', '/api/beans', async ({ body }) => machine.saveBean({ ...bean(body), rename: body.rename }));
+  route('POST', '/api/beans/active', async ({ body }) => machine.setActiveBean(body.name ?? null, { apply: body.apply !== false }));
   route('DELETE', '/api/beans/:name', async ({ params }) => machine.deleteBean(params.name));
   route('GET', '/api/maintenance', async () => machine.maintenance());
   route('PUT', '/api/maintenance', async ({ body }) => machine.setMaintenance(body));
