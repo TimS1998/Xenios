@@ -49,6 +49,9 @@ export const DEFAULTS = {
     pollMs: 30000,
     allowDatabaseDownload: false,
   },
+  // Mahlkönig-Sync-Cloud (inoffiziell): Rezepte der Bohnen als Cloud-Rezepte an die Mühle senden. Konto wie im Web-
+  // Dashboard admin.sync.mahlkoenig.com; storeId null = Store der ersten E64 WS im Konto
+  mahlkoenig: { email: '', password: '', storeId: null },
   features: {
     paddle: true,             // Paddle-Steuerung (Pumpe direkt) in der App
     scriptEditor: true,       // Skripte anlegen/ändern/löschen
@@ -71,7 +74,7 @@ export const DEFAULTS = {
 };
 
 // Diese Werte werden verschlüsselt in config.json abgelegt.
-export const SECRET_PATHS = ['grinder.password', 'push.privateKey'];
+export const SECRET_PATHS = ['grinder.password', 'push.privateKey', 'mahlkoenig.password'];
 
 // Umgebungsvariablen (praktisch für Docker) überschreiben die Datei; solche Werte sind in der Web-Oberfläche gesperrt.
 export const ENV_OVERRIDES = [

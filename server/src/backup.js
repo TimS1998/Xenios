@@ -23,6 +23,7 @@ export const DATA_FILES = [
   'schedule.json',
   'wake.json',
   'gbs.json',
+  'mahlkoenig.json',
   'grinder-pin.json',
   'push-subscriptions.json',
   'sessions.json',

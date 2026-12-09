@@ -87,6 +87,8 @@ export default {
     gbsNeedsIp: 'Grind-by-Sync: IP der Mühle eintragen (die Adresse der Mühle ist keine IP)',
     changesObject: 'changes: Objekt erwartet',
     unknownSetting: 'Unbekannte Einstellung {path}',
+    cloudEmail: 'Mahlkönig-Konto: E-Mail-Adresse erwartet',
+    cloudPassword: 'Mahlkönig-Passwort: höchstens 128 Zeichen',
     locked: '{path} ist per Umgebungsvariable festgelegt',
   },
   // Namen der Felder in diesen Meldungen
@@ -126,6 +128,7 @@ export default {
     gbs: 'Grind-by-Sync-Vermittler',
     gbsHost: 'Grind-by-Sync: Adresse',
     gbsPort: 'Grind-by-Sync-Port',
+    cloudStore: 'Mahlkönig-Store',
   },
   // Anforderungen ans App-Passwort (nach „Passwort: “)
   password: {
@@ -209,6 +212,27 @@ export default {
     unexpected: 'Unerwartete Antwort von visualizer.coffee',
     badId: 'Ungültige ID',
     noCurve: 'Dieser Bezug hat keinen Druckverlauf',
+  },
+  // Mahlkönig-Sync-Cloud: Rezepte der Bohnen an die Mühle (inoffizielle Schnittstelle des Web-Dashboards)
+  cloud: {
+    notConfigured: 'Kein Mahlkönig-Konto hinterlegt (Einstellungen → Mühle & Grind-by-Sync)',
+    unreachable: 'Mahlkönig-Cloud nicht erreichbar ({why})',
+    loginFailed: 'Anmeldung bei Mahlkönig abgelehnt: E-Mail oder Passwort falsch',
+    forbidden: 'Das Mahlkönig-Konto darf keine Cloud-Rezepte anlegen (HTTP {status}). Im Web-Dashboard admin.sync.mahlkoenig.com geht das nur mit einem Business-Konto.',
+    failed: 'Mahlkönig-Cloud antwortet mit HTTP {status} ({what})',
+    noStore: 'Keine E64 WS im Mahlkönig-Konto gefunden – Store-Nummer eintragen',
+    noRecipeId: 'Mahlkönig-Cloud hat das Rezept nicht bestätigt',
+    badSize: 'Größe: single oder double',
+    badSlot: 'Platz: 1 bis 6 oder keiner',
+    sameSlot: 'Einfach und Doppelt brauchen verschiedene Plätze',
+    missing: 'Für die Mühle fehlt im Rezept: {fields}',
+    fieldNames: { grindWeightG: 'Dosis', brewWeightG: 'Zielgewicht', brewTimeS: 'Zielzeit', coarseness: 'Mahlgrad in µm' },
+    nameDouble: '{name} 2x',
+    nameSingle: '{name} 1x',
+    beanNotFound: 'Bohne nicht gefunden',
+    works: 'Angemeldet',
+    worksDetail: 'Store {store}{grinder}',
+    grinderSerial: ', Mühle {serial}',
   },
   // Sicherung einspielen (Einstellungen → Server)
   backup: {

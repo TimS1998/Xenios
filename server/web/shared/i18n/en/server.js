@@ -87,6 +87,8 @@ export default {
     gbsNeedsIp: 'Grind-by-Sync: enter the grinder’s IP (the grinder’s address is not an IP)',
     changesObject: 'changes: object expected',
     unknownSetting: 'Unknown setting {path}',
+    cloudEmail: 'Mahlkönig account: email address expected',
+    cloudPassword: 'Mahlkönig password: at most 128 characters',
     locked: '{path} is set by an environment variable',
   },
   // Namen der Felder in diesen Meldungen
@@ -126,6 +128,7 @@ export default {
     gbs: 'Grind-by-Sync proxy',
     gbsHost: 'Grind-by-Sync: address',
     gbsPort: 'Grind-by-Sync port',
+    cloudStore: 'Mahlkönig store',
   },
   // Anforderungen ans App-Passwort (nach „Passwort: “)
   password: {
@@ -209,6 +212,27 @@ export default {
     unexpected: 'Unexpected response from visualizer.coffee',
     badId: 'Invalid ID',
     noCurve: 'This shot has no pressure curve',
+  },
+  // Mahlkönig Sync cloud: bean recipes to the grinder (unofficial interface of the web dashboard)
+  cloud: {
+    notConfigured: 'No Mahlkönig account set up (Settings → Grinder & Grind-by-Sync)',
+    unreachable: 'Mahlkönig cloud unreachable ({why})',
+    loginFailed: 'Mahlkönig rejected the login: wrong email or password',
+    forbidden: 'This Mahlkönig account may not create cloud recipes (HTTP {status}). In the web dashboard admin.sync.mahlkoenig.com this needs a business account.',
+    failed: 'Mahlkönig cloud answers HTTP {status} ({what})',
+    noStore: 'No E64 WS found in the Mahlkönig account – enter the store number',
+    noRecipeId: 'Mahlkönig cloud did not confirm the recipe',
+    badSize: 'Size: single or double',
+    badSlot: 'Slot: 1 to 6 or none',
+    sameSlot: 'Single and double need different slots',
+    missing: 'The recipe lacks for the grinder: {fields}',
+    fieldNames: { grindWeightG: 'dose', brewWeightG: 'target weight', brewTimeS: 'target time', coarseness: 'grind in µm' },
+    nameDouble: '{name} 2x',
+    nameSingle: '{name} 1x',
+    beanNotFound: 'Bean not found',
+    works: 'Signed in',
+    worksDetail: 'Store {store}{grinder}',
+    grinderSerial: ', grinder {serial}',
   },
   // Sicherung einspielen (Einstellungen → Server)
   backup: {

@@ -122,13 +122,14 @@ Alles lässt sich in der App unter **Einstellungen** ändern (Gruppen Espressoma
 | Heimnetz-HTTP (unverschlüsselt) | `lan.*` | aus |
 | Grind-by-Sync-Vermittler, IP der Mühle (siehe unten) | `gbs.enabled` / `gbs.host` / `gbs.port` / `gbs.grinderIp` | aus, `0.0.0.0:80` (Docker: 8082), IP aus `grinder.url` |
 | Profil für den Drehknopf der Mühle (unter **Skripte**) | `data/gbs.json` | Original-Skript 9 |
+| Mahlkönig-Konto für Rezepte an die Mühle (siehe Abschnitt 7) | `mahlkoenig.email` / `mahlkoenig.password` / `mahlkoenig.storeId` | leer, Store automatisch |
 | Proxy-Header vertrauen | `trustProxy` | `loopback` (Docker: `private`) |
 | Push-Kontakt | `push.subject` | `mailto:xenia@example.com` |
 | Protokoll-Stufe | `logLevel` | `info` |
 
 **Umgebungsvariablen** (Präfix `XENIOS_`) überschreiben die Datei und sind dann in der App gesperrt: `XENIOS_MACHINE_URL`, `XENIOS_GRINDER_URL`, `XENIOS_GRINDER_PASSWORD`, `XENIOS_HTTP_HOST`, `XENIOS_HTTP_PORT`, `XENIOS_HTTPS_HOST`, `XENIOS_HTTPS_PORT`, `XENIOS_LAN_PORT`, `XENIOS_GBS_PORT`, `XENIOS_TRUST_PROXY`, `XENIOS_DATA_DIR`, `XENIOS_LOG_LEVEL`. Dazu `XENIOS_CONFIG` (Pfad der Konfiguration) und `XENIOS_SECRET_KEY` bzw. `XENIOS_SECRET_KEY_FILE` (Schlüssel für die Geheimnisse).
 
-**Geheimnisse:** Mühlen-Passwort und privater Push-Schlüssel stehen mit AES-256-GCM verschlüsselt in `config.json` (`enc:v1:…`); Klartext aus älteren Versionen wird beim Start automatisch verschlüsselt. Der Schlüssel liegt in `data/secret.key`, außer er kommt per Umgebungsvariable. Liegt er neben der Konfiguration, schützt das vor dem Weitergeben oder Sichern von `config.json` allein, nicht vor jemandem mit Zugriff auf den ganzen Datenordner. Geht der Schlüssel verloren, Mühlen-Passwort neu eingeben (Push-Abos auf den Geräten neu einschalten).
+**Geheimnisse:** Mühlen-Passwort, Passwort des Mahlkönig-Kontos und privater Push-Schlüssel stehen mit AES-256-GCM verschlüsselt in `config.json` (`enc:v1:…`); Klartext aus älteren Versionen wird beim Start automatisch verschlüsselt. Der Schlüssel liegt in `data/secret.key`, außer er kommt per Umgebungsvariable. Liegt er neben der Konfiguration, schützt das vor dem Weitergeben oder Sichern von `config.json` allein, nicht vor jemandem mit Zugriff auf den ganzen Datenordner. Geht der Schlüssel verloren, Mühlen-Passwort neu eingeben (Push-Abos auf den Geräten neu einschalten).
 
 ## 6. Grind-by-Sync mit Druckprofilen (optional)
 
@@ -137,6 +138,8 @@ Grind-by-Sync setzt eine eingebundene Mühle voraus. Mit der **neuen** Xenia ver
 Normal startet der Drehknopf der E64 WS nach einem GbS-Mahlvorgang das fest eingebaute Skript 9 der Xenia. Mit dem Vermittler startet er stattdessen ein Druckprofil aus der App, und die Mühle lernt trotzdem weiter.
 
 **So funktioniert es:** Die Mühle fragt Xenios statt der Xenia ab. Xenios reicht alle Abfragen unverändert an die Xenia weiter. Nur `scripts/execute {"ID":9}` (der Druck auf den Drehknopf) wird getauscht: Xenios schreibt das gewählte Profil als Skript **„Xenios GbS“** auf die Maschine. Nach der Pumpe steht der Stopp beim Zielgewicht des Mühlenrezepts (Befehl 27, Wert aus `brewratio`, auf ganze Gramm gerundet; vorn würde die Firmware auf Gewicht warten, ohne dass Wasser fließt), und die letzte Druckstufe wird um bis zu 30 s verlängert. So endet der Bezug wie beim Original am Gewicht, und die Mühle lernt aus der Bezugszeit. Das Skript wird nur neu geschrieben, wenn sich Profil oder Zielgewicht ändern. Geht etwas schief (Profil gelöscht, Maschine antwortet nicht), startet Xenios das Original-Skript 9.
+
+**Kaffeeregal:** Hat die aktive Bohne ein Zielgewicht im Rezept, gilt es statt des Getränkegewichts der Mühle: je nach Siebträger der Mühle (`SYNC_FILTER` 1 = Einfach, 2 = Doppelt) das Zielgewicht Einfach oder Doppelt, im Profil wie im Original-Skript 9 (Xenios reicht `brewratio` dann mit diesem Gewicht weiter). Fehlt es im Rezept oder meldet die Mühle keinen Filter, bleibt das Gewicht der Mühle. Ein Profil im Rezept wird beim Aktiv setzen das Profil für den Drehknopf. Damit die Mühle trotzdem richtig lernt, meldet Xenios ihr als Bezugszeit die Zeit bis zu **ihrem** Getränkegewicht (aus der Waagenkurve; endete der Bezug vorher, hochgerechnet). Beispiel: Mühle 40 g, Bohne 50 g nach 20 s, 40 g waren nach 16 s erreicht → die Mühle bekommt 16 s. Die umgerechnete Zeit steht im Server-Log (`gbs`).
 
 **Einrichten:**
 1. *Einstellungen → Mühle & Grind-by-Sync*: Vermittler einschalten. Die IP der Mühle wird aus der Adresse der Mühle übernommen; steht dort ein Name, die IP eintragen (am besten im Router fest vergeben).
@@ -156,7 +159,7 @@ Die DBL kennt die Grind-by-Sync-Schnittstelle nicht (kein `/api/v2/mako`, kein S
 1. Mahlen über ein GbS-Rezept: Die Mühle meldet das Zielgewicht (`brewratio`), Xenios merkt es sich.
 2. Drehknopf: Xenios startet an der DBL „Espresso endlos“ (Skript 2) oder das unter **Skripte → Grind-by-Sync** gewählte Skript, unverändert.
 3. Xenios liest das Gewicht der **Bluetooth-Waage an der Xenia** (z. B. Bookoo, gekoppelt über die Original-Oberfläche der Maschine) und stoppt den Bezug 1 s Durchfluss vor dem Zielgewicht (`scripts/stop`, sonst `paddle/stop`).
-4. Danach meldet die „Xenia“ 6 s lang Status 4 mit der Bezugszeit. Daraus lernt die Mühle wie bei der neuen Xenia.
+4. Danach meldet die „Xenia“ 6 s lang Status 4 mit der Bezugszeit. Daraus lernt die Mühle wie bei der neuen Xenia. Mit einem anderen Zielgewicht aus dem Kaffeeregal ist es wie oben die Zeit bis zum Gewicht der Mühle.
 
 Voraussetzungen und Grenzen:
 - Die Waage muss an der DBL verbunden sein (Anzeige „Waage verbunden“). Ist sie getrennt, startet der Drehknopf nichts; der Grund steht unter **Skripte → Grind-by-Sync**.
@@ -165,3 +168,14 @@ Voraussetzungen und Grenzen:
 - Ungetestet an echter Hardware (Stand der Umsetzung): ob die Mühle die DBL-Seriennummer annimmt, ob die DBL Skript 2 über `scripts/execute` startet und ob sie den Wassertank meldet. Meldet die Mühle „tank is empty“ oder startet nichts, steht der Grund im Server-Log (`gbs`).
 
 **Zurück:** In der Mühle wieder die IP der Xenia eintragen. Läuft Xenios nicht, findet die Mühle keine Xenia und Grind-by-Sync geht nicht.
+
+## 7. Rezepte an die Mühle (optional, Mahlkönig E64 WS)
+
+Im **Kaffeeregal** hat jede Bohne mit Dosis und Zielgewicht den Knopf **An Mühle**. Er zeigt das Rezept so, wie die Mühle es braucht: Mahlgewicht, Mahlgrad (Scheibenabstand in µm), Getränk, Bezugszeit, Verhältnis und Temperatur, je für Doppelt und Einfach. Zielzeit und Mahlgrad als Zahl (z. B. `210`) trägt man im Rezept der Bohne ein; „Aus Referenz“ und „Als Rezept übernehmen“ übernehmen auch die Zeit des Referenz-Bezugs.
+
+**Mit Mahlkönig-Konto** (*Einstellungen → Mühle & Grind-by-Sync → Mahlkönig-Cloud (Rezepte)*: E-Mail und Passwort des Kontos, Store-Nummer nur falls die Mühle nicht gefunden wird; **Test** meldet sich an und sucht die E64 WS) sendet Xenios das Rezept direkt als Cloud-Rezept: anlegen, veröffentlichen und auf Wunsch auf einen der 6 Plätze der Mühle legen. Veröffentlichte Rezepte lassen sich nicht ändern; sendet man erneut, entsteht ein neues und das alte wird als veraltet markiert. Danach in der Mahlkönig-App das Rezept als **Cloud-Rezept** auswählen und auf die Mühle übertragen, falls es dort nicht von selbst erscheint.
+
+- Die Schnittstelle ist die des Mahlkönig-Dashboards (`sync.mahlkoenig.com`), nicht offiziell. Ein Firmen-/Business-Konto mit Rezept-Rechten funktioniert; ob ein normales Konto aus der Heim-App reicht, zeigt der Test (sonst „Konto hat keine Rechte“).
+- Das Passwort liegt verschlüsselt in `config.json` und geht nur an `sync.mahlkoenig.com`. Gesendete Rezepte merkt sich Xenios in `data/mahlkoenig.json`.
+
+**Ohne Konto** (oder in der App im Direkt-Modus) zeigt **An Mühle** die Werte und die Schritte für die Mahlkönig-App: Rezepte → neues Rezept, Modus „Weight based“, Werte eintragen, speichern und auf einen Platz der Mühle legen.

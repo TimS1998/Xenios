@@ -2,10 +2,12 @@
 // (Befehl 27). Xenios spielt der Mahlkönig E64 WS deshalb die neue Xenia vor: Identität und Status kommen aus den
 // Daten der DBL, der Drehknopf startet an der DBL einen Bezug, und Xenios stoppt ihn am Gewicht der Bluetooth-Waage,
 // die an der DBL hängt. Danach meldet die „Xenia“ einige Sekunden Status 4 mit der Bezugszeit – daraus lernt die Mühle.
+// Stoppt der Bezug am Zielgewicht der aktiven Bohne statt an dem der Mühle, ist das die Zeit bis zum Gewicht der Mühle.
 // Eigene Umsetzung nach der Protokollbeschreibung in docs/API-Xenia.md (Abschnitt 14) und docs/API-Muehle-E64WS.md.
 import { httpError } from './machine.js';
 import { logger } from './log.js';
 import { t } from '../web/shared/i18n.js';
+import { timeAtWeight } from '../web/shared/shot-analysis.js';
 
 const log = logger('gbs');
 
@@ -43,7 +45,7 @@ export class DblBrew {
     this.now = now;
     this.leadS = leadS;
     this.brew = null; // laufender Bezug über den Drehknopf
-    this.last = null; // letzter beendeter: { endAt, timeMs, weightG, target, stoppedBy, aborted }
+    this.last = null; // letzter beendeter: { endAt, timeMs, reportMs, weightG, target, stoppedBy, aborted }
     this._identity = null;
     machine.on('state', () => this._tick());
   }
@@ -59,6 +61,7 @@ export class DblBrew {
     b.yieldG = y;
     if (y > 0.5) b.sawWeight = true;
     b.samples.push([t, y]);
+    if (b.series.length < 2000) b.series.push([t, y]);
     while (b.samples.length > 2 && t - b.samples[0][0] > 1500) b.samples.shift();
   }
 
@@ -124,13 +127,29 @@ export class DblBrew {
     const end = b.stopAt ?? t;
     // Abbruch für die Mühle (MA_EXTRACTION_STATUS 2): Bezug lief nicht an, ohne Gewicht oder zu lang
     const aborted = ['nostart', 'noweight', 'max'].includes(how);
-    this.last = { endAt: t, timeMs: Math.max(0, end - b.at), weightG: b.yieldG !== null ? r1(b.yieldG) : null, target: b.target, stoppedBy: how, aborted, title: b.title };
+    const timeMs = Math.max(0, end - b.at);
+    this.last = { endAt: t, timeMs, reportMs: aborted ? timeMs : this._grinderTime(b, end, timeMs), weightG: b.yieldG !== null ? r1(b.yieldG) : null, target: b.target, stoppedBy: how, aborted, title: b.title };
     log.info(`Grind-by-Sync-Bezug beendet (${how}): ${r1(this.last.timeMs / 1000)} s, ${this.last.weightG ?? '–'} g`);
+  }
+
+  // Zeit bis zum Zielgewicht der Mühle (nur bis zum Stopp gezählt); ohne Umrechnung die Bezugszeit
+  _grinderTime(b, end, timeMs) {
+    if (!(b.grinderW > 0) || Math.abs(b.grinderW - b.target) < 0.5) return timeMs;
+    const curve = b.series.filter(([t]) => t <= end).map(([t, y]) => [(t - b.at) / 1000, null, y]);
+    const at = timeAtWeight(curve, b.grinderW);
+    if (at === null) {
+      log.warn(`Bezugszeit nicht umgerechnet (Kurve ohne passendes Gewicht): Mühle bekommt ${r1(timeMs / 1000)} s bis ${b.target} g`);
+      return timeMs;
+    }
+    const ms = Math.max(1000, Math.round(at * 1000));
+    log.info(`Bezugszeit für die Mühle: ${r1(ms / 1000)} s bis ${b.grinderW} g (Mühlenrezept) statt ${r1(timeMs / 1000)} s bis ${b.target} g`);
+    return ms;
   }
 
   // Drehknopf: Bezug an der DBL starten. Wiederholte Knopfdrücke während des Bezugs (die Mühle sendet erneut, wenn
   // der Status nicht schnell genug 3 wird) werden übergangen.
-  async start({ scriptId, weight, title }) {
+  // grinderWeight: Zielgewicht im Rezept der Mühle (für die Bezugszeit, die sie bekommt)
+  async start({ scriptId, weight, title, grinderWeight = null }) {
     if (this.brew) return { repeat: true };
     const target = Number(weight);
     if (!(target >= 1 && target <= 400)) throw httpError(409, t('server.gbs.noTarget'));
@@ -138,14 +157,14 @@ export class DblBrew {
     if (!s.online) throw httpError(502, t('server.gbs.machineOffline'));
     if (s.scaleLink && s.scaleLink.connected === false) throw httpError(409, t('server.gbs.noScale'));
     const at = this.now();
-    this.brew = { phase: 'starting', at, target, scriptId, title, base: null, prevW: null, yieldG: null, samples: [], sawWeight: false };
+    this.brew = { phase: 'starting', at, target, grinderW: Number(grinderWeight), scriptId, title, base: null, prevW: null, yieldG: null, samples: [], series: [], sawWeight: false };
     try {
       await this.machine.runScript(scriptId);
     } catch (e) {
       this.brew = null;
       throw e;
     }
-    this.machine.noteScript(scriptId, { title: `GbS: ${title}` });
+    this.machine.noteScript(scriptId, { title: `GbS: ${title}`, ...(scriptId >= 10 ? { profile: { id: scriptId, title } } : {}) });
     this.brew.at = this.now(); // Bezugszeit ab dem angenommenen Start, wie bei der Xenia
     log.info(`Drehknopf: „${title}“ (Skript ${scriptId}) an der DBL gestartet, Stopp bei ${target} g`);
     return { repeat: false };
@@ -159,7 +178,7 @@ export class DblBrew {
     const l = this.last;
     let status = s.status ?? 0;
     let ext = 0;
-    let timeMs = l?.timeMs ?? 0;
+    let timeMs = l?.reportMs ?? l?.timeMs ?? 0;
     let weight = l?.weightG ?? 0;
     if (b) {
       status = 3;
