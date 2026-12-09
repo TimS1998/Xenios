@@ -664,6 +664,15 @@ button.time-field { height: 48px; padding: 0 14px; border-radius: 8px; border: 1
 .toggle-row { padding: 8px 0; }
 .ref-row { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--outline-variant); }
 .quick-rate .btn.wide + .quick-actions { margin-top: 8px; }
+.cup-note .btn { margin-top: 8px; }
+/* Bohnen: Foto bzw. Logo, Vorrat und Röstung */
+.bean-thumb { flex: none; width: 44px; height: 44px; border-radius: 10px; object-fit: cover; background: var(--surface-container-highest); color: var(--on-surface-variant); display: grid; place-items: center; }
+.bean-thumb.large { width: 72px; height: 72px; border-radius: 14px; }
+.bean-item { gap: 12px; padding-left: 10px; }
+.bean-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.bean-photo-row { gap: 12px; align-items: center; }
+.bean-photo-row .grow > * + * { margin-top: 6px; }
+.bean-stock-row { gap: 8px; align-items: center; }
 .field-row { display: flex; align-items: flex-end; gap: 8px; }
 .field-row > .field { flex: 1; min-width: 0; }
 .field-row .btn { height: 48px; padding: 0 16px; }
@@ -817,6 +826,31 @@ code.fp { font: 11px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywh
   .live-side .kpi .v { font-size: 24px; }
 }
 .badge.pulse { animation: dash-pulse 1.6s ease-in-out infinite; }
+/* Tablet an der Maschine (standby.js): schwarz im Leerlauf, sanft ein- und ausgeblendet */
+.standby-shade { position: fixed; inset: 0; z-index: 99; background: #000; opacity: 0; transition: opacity .3s; cursor: none; touch-action: none; }
+.standby-shade.on { opacity: 1; transition-duration: 1.5s; }
+/* Live-Bezug bildschirmfüllend (dashboard.js, openFull): Kurve füllt die Fläche, Kennzahlen daneben bzw. darunter */
+.live-full { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; gap: 12px; cursor: pointer;
+  padding: calc(16px + var(--sat, 0px)) 20px calc(16px + var(--sab, 0px)); background: var(--primary-container); color: var(--on-primary-container); animation: fw-in .25s var(--ease-emph, ease); }
+.live-full .tile-head { margin: 0; font-size: 20px; }
+.live-full .tile-head .extra { font-size: 14px; }
+.live-full .tile-head .icon-btn { color: inherit; }
+.live-full .kpi { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.live-full-body { flex: 1; min-height: 0; display: flex; }
+.live-full .live-shot-grid { flex: 1; min-height: 0; grid-template-columns: 1fr; grid-template-rows: 1fr auto; align-items: stretch; }
+.live-full .chart-box { position: relative; min-height: 0; }
+.live-full .shot-chart { position: absolute; inset: 0; width: 100%; height: 100%; }
+.live-full .live-side .ring { width: 96px; height: 96px; }
+.live-full .live-side .kpi .v { font-size: 30px; }
+@media (orientation: landscape) and (min-width: 720px) {
+  .live-full .live-shot-grid { grid-template-columns: 1fr 260px; grid-template-rows: 1fr; }
+  .live-full .live-side { flex-direction: column; align-items: stretch; justify-content: center; }
+  .live-full .live-side .ring { width: 150px; height: 150px; align-self: center; }
+  .live-full .live-side .dash-kpis { flex: none; grid-template-columns: 1fr; gap: 10px; }
+  .live-full .live-side .kpi { padding: 10px 14px; }
+  .live-full .live-side .kpi .v { font-size: 36px; }
+}
+@media (prefers-reduced-motion: reduce) { .live-full { animation: none; } .standby-shade, .standby-shade.on { transition: none; } }
 .shot-chart, .bar-chart { width: 100%; height: auto; display: block; }
 .shot-chart .grid, .bar-chart .axis { stroke: var(--outline-variant); stroke-width: .6; }
 .shot-chart .lbl, .bar-chart .lbl { font-size: 9px; fill: var(--on-surface-variant); }

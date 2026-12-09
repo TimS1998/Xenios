@@ -16,8 +16,9 @@ const DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THUSRDAY', 'FRIDAY', 'SATURDAY'
 
 // pages: alte Xenia mit Seiten-API der Original-Oberfläche (DBL, Firmware 4.159): /api/v2/brewgroup, /pump, /paddle …
 // Waage wie an der echten Maschine (für die Entwicklung): scaleEveryMs = neuer Gewichtswert nur so oft (die Xenia meldet
-// etwa alle 2 s), dripG = so viel läuft nach dem Pumpenstopp noch in die Tasse. In den Tests aus (0).
-export function createMockXenia({ speed = 1, api = 'bbs', pages = false, scaleEveryMs = 0, dripG = 0 } = {}) {
+// etwa alle 2 s), dripG = so viel läuft nach dem Pumpenstopp noch in die Tasse, scaleStop = Einfach/Doppelt enden am
+// Zielgewicht der Waage. In den Tests aus.
+export function createMockXenia({ speed = 1, api = 'bbs', pages = false, scaleEveryMs = 0, dripG = 0, scaleStop = false } = {}) {
   const classic = api === 'classic';
   pages = classic && pages;
   const s = {
@@ -110,7 +111,10 @@ export function createMockXenia({ speed = 1, api = 'bbs', pages = false, scaleEv
     s.MA_STATUS = 3; s.extractionMs = 0; s.scale = 0; s.flowMl = 0; s.drip = 0;
     // Befehl 27 (Bezug stoppen bei x g) beendet den Bezug am Gewicht
     const stop = /(?:^|;)27 (\d+(?:\.\d+)?)/.exec(s.scripts[id]?.content || '');
-    s.brewing = { t: 0, duration: id === 2 ? 60000 : 27000, id, stopAt: stop ? Number(stop[1]) : null };
+    // scaleStop: Einfach/Doppelt stoppen wie die echte Xenia kurz vor dem Zielgewicht (Durchfluss × 1,2 s)
+    const target = scaleStop && (id === 7 || id === 8) ? s.switches[id === 7 ? 'MA_BEVERAGE_WEIGHT_SGL_INT_SCALE' : 'MA_BEVERAGE_WEIGHT_DBL_INT_SCALE'] : null;
+    const stopAt = stop ? Number(stop[1]) : target ? target - 1.8 * 1.2 : null;
+    s.brewing = { t: 0, duration: id === 2 || target ? 60000 : 27000, id, stopAt };
     return true;
   };
 
@@ -405,7 +409,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // classic → Xenia DBL mit Firmware 4.159 (Seiten-API wie die Original-Oberfläche), classic-alt → nur die alte API-Doku
   const api = process.argv.some((a) => a.startsWith('classic')) ? 'classic' : 'bbs';
   const pages = process.argv.includes('classic');
-  const x = createMockXenia({ api, pages, scaleEveryMs: 2000, dripG: 3.5 });
+  const x = createMockXenia({ api, pages, scaleEveryMs: 2000, dripG: 3.5, scaleStop: true });
   x.server.listen(8091, '127.0.0.1', () => console.log(`Mock-Xenia:  http://127.0.0.1:8091  (${api === 'classic' ? (pages ? 'Xenia DBL, Firmware 4.159' : 'alte Xenia, nur alte API') : 'BbS-API'})`));
   const m = createMockGrinder();
   m.server.listen(8092, '127.0.0.1', () => console.log('Mock-Mühle:  https://127.0.0.1:8092  (Passwort: mockpass)'));

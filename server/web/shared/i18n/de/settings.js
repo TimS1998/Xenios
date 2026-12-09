@@ -218,6 +218,8 @@ export default {
     pollSaved: 'Abfrage beim Bezug gespeichert',
     smooth: 'Gewichtskurve glätten',
     smoothSub: 'Verbindet die Messwerte der Waage zu einer Linie statt Treppenstufen. Gilt für dieses Gerät.',
+    smoothPressure: 'Druckkurve glätten',
+    smoothPressureSub: 'Verbindet die Stufen des Drucksensors zu einer Linie und mittelt kurzes Zittern. Gilt für dieses Gerät.',
   },
   // Unterseite „Darstellung“: Sprache dieses Geräts (Name jeder Sprache in ihr selbst, siehe LANG_NAMES)
   language: {

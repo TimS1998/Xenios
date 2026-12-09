@@ -14,6 +14,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.WindowInsets
+import android.view.WindowManager
+import android.graphics.Bitmap
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
@@ -371,6 +373,12 @@ class MainActivity : Activity() {
             }
         }
 
+        // Neue Seite: abgedunkelten Bildschirm (Bridge.setBrightness) zurücksetzen, sonst bliebe er nach einem
+        // Neuladen dunkel, ohne dass die Seite davon weiß
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            setBrightness(-1f)
+        }
+
         override fun onPageFinished(view: WebView, url: String) {
             pageDone = true
             if (!url.startsWith("about:")) offline.hideConnecting()
@@ -417,6 +425,16 @@ class MainActivity : Activity() {
     }
 
     private fun notFound() = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+
+    /** 0..1 (0 schaltet manche Geräte ganz ab, daher mindestens 0,01); negativ = Helligkeit des Systems. */
+    private fun setBrightness(level: Float) {
+        if (isFinishing) return
+        val lp = window.attributes
+        val v = if (level < 0f) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else level.coerceIn(0.01f, 1f)
+        if (lp.screenBrightness == v) return
+        lp.screenBrightness = v
+        window.attributes = lp
+    }
 
     private val httpPool by lazy { Executors.newFixedThreadPool(4) }
 
@@ -614,6 +632,12 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun keepScreenOn(on: Boolean) {
             runOnUiThread { web.keepScreenOn = on }
+        }
+
+        /** Helligkeit nur dieses Fensters (Tablet an der Maschine: im Leerlauf ganz dunkel statt aus); negativ = wie im System. */
+        @JavascriptInterface
+        fun setBrightness(level: Float) {
+            runOnUiThread { this@MainActivity.setBrightness(level) }
         }
     }
 

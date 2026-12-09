@@ -7,6 +7,7 @@ import { isHidden, noSteamOn, setNoSteamOn, powerOnBody, onPrefs } from '../pref
 import { createGauge, ring, shotChart, barChart, targetBar, liveChart } from '../gauge.js';
 import { navigate, setTopActions, setTopbarAuto, localStorageGet, localStorageSet } from '../app.js';
 import { liveHistory, SERIES, WINDOW_MS, onHistory } from '../live.js';
+import { standby } from '../standby.js';
 import { TYPE_DE, TRIGGER_DE } from './grinder.js';
 import { careLeft } from './shots.js';
 import { ALERT_TEXT } from '../../shared/grinder-core.js';
@@ -60,6 +61,9 @@ const minRows = {};
 const minH = (id) => minRows[id] ?? MIN_ROWS[id] ?? 1;
 const clampW = (v, d) => ([0, 1, 2, 3].includes(Number(v)) ? Number(v) : d);
 const clampH = (v, d) => ([1, 2, 3, 4].includes(Number(v)) ? Number(v) : d);
+// Tablet an der Maschine: nach so vielen Minuten ohne Bedienung abdunkeln (0 = aus)
+const DIM_MIN = [0, 1, 2, 5, 10];
+const DIMS = () => DIM_MIN.map((n) => [n, n ? t('home.customize.dimAfter', { n }) : t('home.customize.dimOff')]);
 
 function tileVisible(id) {
   if (GRINDER_TILES.has(id) && !hasGrinder()) return false;
@@ -86,7 +90,7 @@ function loadLayout() {
     const old = Object.fromEntries(tiles.map((t) => [t.id, t]));
     tiles.splice(0, tiles.length, ...Object.keys(TILES).map((id) => ({ id, on: old[id]?.on !== false, w: TILES[id].w, h: TILES[id].h, ...(old[id]?.arr ? { arr: old[id].arr } : {}) })));
   }
-  return { tiles: shotFirst(tiles), keepAwake: Boolean(saved?.keepAwake), hideTopbar: Boolean(saved?.hideTopbar), cell: saved?.cell == null ? CELL.def : clampCell(saved.cell) };
+  return { tiles: shotFirst(tiles), keepAwake: Boolean(saved?.keepAwake), dim: DIM_MIN.includes(Number(saved?.dim)) ? Number(saved.dim) : 0, hideTopbar: Boolean(saved?.hideTopbar), cell: saved?.cell == null ? CELL.def : clampCell(saved.cell) };
 }
 const saveLayout = (l) => localStorageSet(KEY, JSON.stringify({ ...l, v: LAYOUT_VERSION }));
 
@@ -309,7 +313,43 @@ export function dashboardView(root) {
     // Kachel erschienen oder verschwunden (z. B. Live-Bezug): die übrigen rücken animiert nach
     if (toggled && built.every((b) => b.el.isConnected) && cols > 1) relayout();
     else refit();
+    paintFull(ctx);
+    // Während eines Bezugs (und solange er groß zu sehen ist) nicht abdunkeln
+    dark.hold(Boolean(ctx.m?.shot?.running) || Boolean(full));
   }
+
+  // Tablet an der Maschine (Bildschirm bleibt an, dunkelt im Leerlauf ab): ein neuer Bezug macht hell und zeigt den
+  // Live-Bezug bildschirmfüllend, bis die Kachel ihn wieder ausblendet. Tippen schließt die große Ansicht.
+  const dark = standby();
+  const atMachine = () => layout.keepAwake && layout.dim > 0;
+  const applyDim = () => dark.set(atMachine() ? layout.dim * 60e3 : 0);
+  let full = null;
+  function openFull() {
+    if (full || disposed) return;
+    const tile = shotTile({ wide: true, full: true });
+    const extra = h('span', { class: 'extra' });
+    const el = h('div', { class: 'live-full', role: 'dialog', 'aria-label': TILES.shot.title, onclick: closeFull },
+      h('header', { class: 'tile-head' }, icon(TILES.shot.icon), h('span', {}, TILES.shot.title), extra,
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('common.close'), title: t('common.close') }, icon('close'))),
+      h('div', { class: 'live-full-body' }, tile.body));
+    document.body.append(el);
+    full = { el, tile, extra };
+    update();
+  }
+  function closeFull() {
+    if (!full) return;
+    full.el.remove();
+    full = null;
+    dark.hold(Boolean(store.machine?.shot?.running));
+  }
+  function paintFull(ctx) {
+    if (!full) return;
+    const r = full.tile.update(ctx) || {};
+    if (r.hidden) closeFull();
+    else full.extra.replaceChildren(r.extra ?? '');
+  }
+  const onResize = () => { if (full) update(); };
+  window.addEventListener('resize', onResize);
 
   // Pflege und Bezüge getrennt laden: die kleine Pflege-Antwort wartet nicht auf die große Bezugsliste
   function loadShots() {
@@ -428,6 +468,10 @@ export function dashboardView(root) {
     cellUp.onclick = () => stepCell(1);
     // Wake Lock gibt es im Browser nur über HTTPS (bzw. localhost); in der Android-App immer
     const canWake = typeof window.XeniaApp?.keepScreenOn === 'function' || ('wakeLock' in navigator && window.isSecureContext);
+    // Abdunkeln nur bei angelassenem Bildschirm (sonst geht er ohnehin aus)
+    const dimRow = h('div', { class: 'list-item', hidden: !layout.keepAwake }, h('span', { class: 'lead' }, icon('moon')),
+      h('div', { class: 'grow' }, h('div', { class: 'title' }, t('home.customize.dim')), h('div', { class: 'sub' }, t('home.customize.dimSub'))),
+      sizeSelect(DIMS(), layout.dim, t('home.customize.dim'), (v) => { layout.dim = v; saveLayout(layout); applyDim(); }));
     sheet(t('home.customize.title'), h('div', {},
       h('p', { class: 'muted small' }, cols === 1
         ? t('home.customize.introSingle')
@@ -436,7 +480,8 @@ export function dashboardView(root) {
       h('div', { class: 'section-title' }, t('home.customize.thisDevice')),
       h('div', { class: 'list' },
         canWake ? h('div', { class: 'list-item' }, h('span', { class: 'lead' }, icon('screen')), h('div', { class: 'grow' }, h('div', { class: 'title' }, t('home.customize.keepAwake')), h('div', { class: 'sub' }, t('home.customize.keepAwakeSub'))),
-          switchEl({ checked: layout.keepAwake, label: t('home.customize.keepAwake'), onChange: (on) => { layout.keepAwake = on; saveLayout(layout); setAwake(on); } })) : null,
+          switchEl({ checked: layout.keepAwake, label: t('home.customize.keepAwake'), onChange: (on) => { layout.keepAwake = on; saveLayout(layout); setAwake(on); dimRow.hidden = !on; applyDim(); } })) : null,
+        canWake ? dimRow : null,
         cols === 1 ? null : h('div', { class: 'list-item' }, h('span', { class: 'lead' }, icon('sort')), h('div', { class: 'grow' }, h('div', { class: 'title' }, t('home.customize.rowHeight')), h('div', { class: 'sub' }, t('home.customize.rowHeightSub'))),
           h('div', { class: 'tgt-row' }, cellDown, cellVal, cellUp)),
         h('div', { class: 'list-item' }, h('span', { class: 'lead' }, icon('up')), h('div', { class: 'grow' }, h('div', { class: 'title' }, t('home.customize.hideTopbar')), h('div', { class: 'sub' }, t('home.customize.hideTopbarSub'))),
@@ -455,6 +500,7 @@ export function dashboardView(root) {
     awaitFresh = true;
     const sb = built.find((b) => b.id === 'shot');
     if (sb && !sb.el.hidden) { sb.el.hidden = true; place(); }
+    closeFull();
   };
   document.addEventListener('visibilitychange', onVisibility);
   // Neue Bezüge erkennt die Seite am Ende-Zeitpunkt des letzten Bezugs (auch nachträglich erkannte)
@@ -468,8 +514,11 @@ export function dashboardView(root) {
       lastEnded = m.lastShot.endedAt;
       loadShots();
     }
-    // Neuer Bezug: nach oben scrollen, damit die Live-Kurve sichtbar ist
-    if (m?.shot?.running && !wasRunning) window.scrollTo({ top: 0, behavior: 'smooth' });
+    // Neuer Bezug: nach oben scrollen, damit die Live-Kurve sichtbar ist; am Tablet an der Maschine hell und groß
+    if (m?.shot?.running && !wasRunning) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (atMachine() && document.visibilityState === 'visible') { dark.wake(); openFull(); }
+    }
     wasRunning = Boolean(m?.shot?.running);
     update();
   });
@@ -482,9 +531,13 @@ export function dashboardView(root) {
   sizes.observe(root); // Breite des Inhaltsbereichs (das Raster selbst ist ggf. schmaler)
   loadShots();
   if (layout.keepAwake) setAwake(true);
+  applyDim();
   setTopbarAuto(layout.hideTopbar);
   return () => {
     disposed = true;
+    closeFull();
+    dark.dispose();
+    window.removeEventListener('resize', onResize);
     sizes.disconnect();
     un();
     unPrefs();
@@ -497,8 +550,8 @@ export function dashboardView(root) {
   };
 }
 
-function loadLayoutDefaults({ keepAwake, hideTopbar, cell }) {
-  return { tiles: Object.keys(TILES).map((id) => ({ id, on: true, w: TILES[id].w, h: TILES[id].h })), keepAwake, hideTopbar, cell };
+function loadLayoutDefaults({ keepAwake, dim, hideTopbar, cell }) {
+  return { tiles: Object.keys(TILES).map((id) => ({ id, on: true, w: TILES[id].w, h: TILES[id].h })), keepAwake, dim, hideTopbar, cell };
 }
 
 function sizeSelect(options, value, label, onChange) {
@@ -514,8 +567,15 @@ function sizeSelect(options, value, label, onChange) {
 // Zusätzliche Höhe für Diagramme in höheren Kacheln (eine Zelle = cellPx)
 const extraH = (h) => (Math.max(1, h || 1) - 1) * cellPx;
 
-function shotTile({ wide, h: rows }) {
+function shotTile({ wide, h: rows, full = false }) {
   const chart = h('div', { class: 'chart-box' });
+  // Bildschirmfüllend: Kurve so groß wie ihre Fläche, im Maßstab 1,25 (Beschriftung aus der Entfernung lesbar)
+  const size = () => {
+    if (!full) return { width: wide ? 560 : 320, height: Math.max(140, (wide ? 220 : 160) + extraH(rows) - cellPx) };
+    const w = chart.clientWidth;
+    const hh = chart.clientHeight;
+    return w > 40 && hh > 40 ? { width: Math.round(w / 1.25), height: Math.round(hh / 1.25) } : { width: 560, height: 300 };
+  };
   const side = h('div', { class: 'live-side' });
   const body = h('div', { class: 'live-shot-grid' }, chart, side);
   return {
@@ -531,7 +591,7 @@ function shotTile({ wide, h: rows }) {
       const mode = shotTimeMode(m.shotTime, 'home');
       const lt = running ? liveSeconds(m.shot, mode) : null;
       const secs = running ? lt.s : (shotSeconds(ls, mode) || 0);
-      chart.replaceChildren(shotChart(curve, { live: running, width: wide ? 560 : 320, height: Math.max(140, (wide ? 220 : 160) + extraH(rows) - cellPx) }));
+      chart.replaceChildren(shotChart(curve, { live: running, ...size() }));
       const p = running ? m.pressure.pump : ls.maxPressure;
       const w = running ? m.scale.weight : ls.weight;
       const flow = running ? (m.scale.rate || m.flow.rate) : null;

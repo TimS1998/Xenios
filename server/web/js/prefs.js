@@ -70,6 +70,9 @@ export const powerOnBody = () => (noSteamOn() ? { mode: 'on', steam: false } : {
 // --- Gewichtslinie in den Bezugskurven glätten (Standard: an; aus = Werte der Waage als Treppe wie gemessen) ---
 export const smoothWeight = () => get('weightRaw') !== '1';
 export const setSmoothWeight = (on) => set('weightRaw', on ? null : '1');
+// --- Druckkurven glätten (Standard: an; aus = Werte des Sensors wie gemessen, mit Stufen) ---
+export const smoothPressure = () => get('pressureRaw') !== '1';
+export const setSmoothPressure = (on) => set('pressureRaw', on ? null : '1');
 
 export function onPrefs(fn) {
   const h = (e) => fn(e.detail);

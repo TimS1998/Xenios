@@ -218,6 +218,8 @@ export default {
     pollSaved: 'Polling during a shot saved',
     smooth: 'Smooth weight curve',
     smoothSub: 'Joins the scale readings into a line instead of steps. Applies to this device.',
+    smoothPressure: 'Smooth pressure curve',
+    smoothPressureSub: 'Joins the pressure sensor’s steps into a line and evens out small jitter. Applies to this device.',
   },
   // Unterseite „Darstellung“: Sprache dieses Geräts (Name jeder Sprache in ihr selbst, siehe LANG_NAMES)
   language: {

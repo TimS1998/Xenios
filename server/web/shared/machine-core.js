@@ -2,7 +2,7 @@
 // Läuft im Server (Node) und in der Android-App im Direkt-Modus (Browser): Speicher, Logger und fetch werden übergeben.
 import { Emitter, MemoryStore } from './emitter.js';
 import { logger } from './log.js';
-import { dialIn, STRENGTH, shotPhases, taredCurve, curveYield, thinCurve, shotSeconds, shotTimeMode, SHOT_TIME_MODES, SHOT_TIME_PLACES } from './shot-analysis.js';
+import { dialIn, STRENGTH, shotPhases, taredCurve, curveYield, thinCurve, shotSeconds, shotTimeMode, SHOT_TIME_MODES, SHOT_TIME_PLACES, cupSize, cupAdvice, beanStock } from './shot-analysis.js';
 import { MACHINE_API, CLASSIC_SETTING_FIELDS, machineApiId, normalizeLive } from './machine-api.js';
 import { t, tRaw, locale, textEvent } from './i18n.js';
 
@@ -762,6 +762,46 @@ export class Machine extends Emitter {
       this.history.save();
     }
     d.notify();
+    this._noteCup(d.shot);
+  }
+
+  // Zielgewicht der Waage zum Bezug merken (Nachtropf-Lernen, siehe cupAdvice): frisch von der Maschine gelesen
+  async _noteCup(shot) {
+    if (!this.api.general) return;
+    try {
+      const sw = await this.switches();
+      const size = cupSize(shot, { single: sw.singleDoseG, double: sw.doubleDoseG });
+      if (!size) return;
+      shot.cup = { size, targetG: sw[`${size}DoseG`] };
+      this.history.save();
+    } catch (e) {
+      log.debug(`Zielgewicht nicht gelesen: ${e.message}`);
+    }
+  }
+
+  // Hinweis zum Zielgewicht für die Taste dieses Bezugs; nur solange das Ziel noch so an der Maschine steht
+  async cupAdvice(shot) {
+    const size = shot?.cup?.size;
+    if (!size || !this.api.general) return null;
+    const sw = this.state.switches || (await this.switches().catch(() => null));
+    const targetG = sw?.[`${size}DoseG`];
+    if (targetG !== shot.cup.targetG) return null;
+    return cupAdvice(this.listedShots(), { size, targetG, cup: this.history.data.settings?.cup?.[size] });
+  }
+
+  // Zielgewicht einer Taste setzen und merken, welche Menge damit in der Tasse landen soll
+  async setCupTarget({ size, targetG, cupG } = {}) {
+    if (size !== 'single' && size !== 'double') throw httpError(400, t('core.errors.cupSize'));
+    const target = Number(targetG);
+    const cup = Number(cupG);
+    if (!Number.isInteger(target) || target < 1 || target > 199 || !(cup >= 1 && cup <= 199)) throw httpError(400, t('core.errors.weightRange'));
+    await this.setSwitches({ [`${size}DoseG`]: target });
+    const settings = { ...(this.history.data.settings || {}) };
+    settings.cup = { ...(settings.cup || {}), [size]: { cupG: round(cup, 1), targetG: target } };
+    this.history.data.settings = settings;
+    this.history.save();
+    await this.switches().catch(() => null);
+    return { ok: true, size, targetG: target, cupG: round(cup, 1) };
   }
 
   _markOnline() {
@@ -1039,32 +1079,55 @@ export class Machine extends Emitter {
     this.history.save();
   }
 
-  listBeans() {
+  // Bohnen mit Vorrat (beanStock); photos: false lässt die Fotos weg (Detailansicht braucht nur die Namen)
+  listBeans({ photos = true } = {}) {
     this._syncBeans();
-    return [...this.history.data.beans].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    const stock = beanStock(this.history.data.beans, this.listedShots(), { defaultDoseG: this.defaultDoseG });
+    return this.history.data.beans
+      .map(({ photo, ...b }) => ({ ...b, ...(photos && photo ? { photo } : {}), ...(stock[b.name] ? { stock: stock[b.name] } : {}) }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'));
   }
 
-  saveBean({ name, roaster, rename }) {
+  // Name und Rösterei; dazu optional Röstdatum, Packung (stockG; neue Menge oder refill = neue Packung ab jetzt) und Foto.
+  // Felder, die fehlen (undefined), bleiben; null bzw. '' löscht.
+  saveBean({ name, roaster, rename, roastedAt, stockG, refill, photo }) {
     const n = cleanBean(name);
     this._syncBeans();
     const list = this.history.data.beans;
+    let hit;
     if (rename) {
       const from = cleanBean(rename);
-      const hit = list.find((b) => b.name === from);
+      hit = list.find((b) => b.name === from);
       if (!hit) throw httpError(404, t('core.errors.beanNotFound'));
       if (n !== from && list.some((b) => b.name === n)) throw httpError(409, t('core.errors.beanExists', { name: n }));
       hit.name = n;
-      if (roaster !== undefined) hit.roaster = cleanRoaster(roaster);
       for (const s of this.history.data.shots) {
         if (s.notes?.bean === from) s.notes.bean = n;
       }
     } else {
-      const hit = list.find((b) => b.name === n);
-      if (hit) {
-        if (roaster !== undefined) hit.roaster = cleanRoaster(roaster);
+      hit = list.find((b) => b.name === n);
+      if (!hit) list.push(hit = { name: n, roaster: '' });
+    }
+    if (roaster !== undefined) hit.roaster = cleanRoaster(roaster);
+    const drop = (v) => v === null || v === '';
+    if (roastedAt !== undefined) {
+      if (drop(roastedAt)) delete hit.roastedAt;
+      else hit.roastedAt = cleanDay(roastedAt);
+    }
+    if (stockG !== undefined || refill) {
+      if (drop(stockG)) {
+        delete hit.stockG;
+        delete hit.stockAt;
       } else {
-        list.push({ name: n, roaster: cleanRoaster(roaster) });
+        const g = stockG === undefined ? hit.stockG : Number(stockG);
+        if (!(g >= 1 && g <= 5000)) throw httpError(400, t('core.errors.stockRange'));
+        if (refill || round(g, 0) !== hit.stockG) hit.stockAt = new Date().toISOString();
+        hit.stockG = round(g, 0);
       }
+    }
+    if (photo !== undefined) {
+      if (drop(photo)) delete hit.photo;
+      else hit.photo = cleanPhoto(photo);
     }
     this.history.save();
     return { beans: this.listBeans() };
@@ -1204,7 +1267,7 @@ export class Machine extends Emitter {
       .slice(0, 5);
     const refs = list.filter((s) => s.notes?.reference && s !== shot && s.curve?.length > 1);
     const reference = (bean && refs.find((s) => s.notes.bean === bean)) || refs[0] || null;
-    return { shot, compare, reference, beans: this.listBeans(), advice: dialIn(shot, list.slice(i + 1, i + 60), shotTimeMode(this.shotTime, 'shots')), lastGrind: this._lastGrind(shot) };
+    return { shot, compare, reference, beans: this.listBeans({ photos: false }), advice: dialIn(shot, list.slice(i + 1, i + 60), shotTimeMode(this.shotTime, 'shots')), lastGrind: this._lastGrind(shot) };
   }
 
   // Vorschlag für die Bewertung: Abstand der Mühle (µm) am zugeordneten Mahlvorgang, sonst zuletzt notiert
@@ -2068,6 +2131,20 @@ function cleanBean(v) {
 }
 function cleanRoaster(v) {
   return String(v ?? '').trim().replace(/[\u0000-\u001f]/g, '').slice(0, 60);
+}
+// Tag als YYYY-MM-DD, nicht in der Zukunft (ein Tag Spielraum für Zeitzonen)
+function cleanDay(v) {
+  const s = String(v).trim();
+  const ms = Date.parse(s);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !Number.isFinite(ms) || ms > Date.now() + 86400e3) throw httpError(400, t('core.errors.roastDate'));
+  return s;
+}
+// Foto der Bohne: verkleinert im Browser, als data:-URL (so auch im Direkt-Modus ohne eigene Dateiablage)
+export const BEAN_PHOTO_MAX = 60000; // Zeichen; passt in die 64-KB-Grenze für JSON-Anfragen
+function cleanPhoto(v) {
+  const s = String(v);
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s) || s.length > BEAN_PHOTO_MAX) throw httpError(400, t('core.errors.beanPhoto'));
+  return s;
 }
 
 export function httpError(status, message) {

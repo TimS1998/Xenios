@@ -18,11 +18,16 @@ export function deviceRoutes(route, { machine, grinder, cfg }) {
   route('GET', '/api/shots', async () => ({ shots: machine.shots(500, { curves: 20 }), total: machine.listedShots().length, minShotS: machine.minShotMs / 1000, beans: machine.listBeans() }));
   route('GET', '/api/shots/settings', async () => machine.shotSettings());
   route('PUT', '/api/shots/settings', async ({ body }) => machine.setShotSettings({ minShotS: body.minShotS, defaultDoseG: body.defaultDoseG, shotTime: body.shotTime, shotPollMs: body.shotPollMs }));
-  route('GET', '/api/shots/:id', async ({ params }) => machine.shotDetail(params.id));
+  route('POST', '/api/shots/cup', async ({ body }) => machine.setCupTarget({ size: body.size, targetG: body.targetG, cupG: body.cupG }));
+  route('GET', '/api/shots/:id', async ({ params }) => {
+    const d = machine.shotDetail(params.id);
+    return { ...d, cup: await machine.cupAdvice(d.shot) };
+  });
   route('PUT', '/api/shots/:id/notes', async ({ params, body }) => machine.annotateShot(params.id, body));
   route('GET', '/api/beans', async () => ({ beans: machine.listBeans() }));
-  route('POST', '/api/beans', async ({ body }) => machine.saveBean({ name: body.name, roaster: body.roaster }));
-  route('PUT', '/api/beans', async ({ body }) => machine.saveBean({ name: body.name, roaster: body.roaster, rename: body.rename }));
+  const bean = (b) => ({ name: b.name, roaster: b.roaster, roastedAt: b.roastedAt, stockG: b.stockG, refill: Boolean(b.refill), photo: b.photo });
+  route('POST', '/api/beans', async ({ body }) => machine.saveBean(bean(body)));
+  route('PUT', '/api/beans', async ({ body }) => machine.saveBean({ ...bean(body), rename: body.rename }));
   route('DELETE', '/api/beans/:name', async ({ params }) => machine.deleteBean(params.name));
   route('GET', '/api/maintenance', async () => machine.maintenance());
   route('PUT', '/api/maintenance', async ({ body }) => machine.setMaintenance(body));

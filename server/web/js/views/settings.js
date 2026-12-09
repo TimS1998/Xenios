@@ -3,7 +3,7 @@
 import { h, icon, fmt, fmtInt, snackbar, switchEl, sliderRow, ago } from '../ui.js';
 import { api, store, isClassic, classicPages, subscribe, directMode } from '../api.js';
 import { logout, applyTheme, localStorageGet, localStorageSet, inAndroidApp, navigate, navChoices, THEME_DEFAULTS, uiPalette, gaugeKey, gaugeChoice } from '../app.js';
-import { hiddenTabs, setTabHidden, COMPONENTS, isHidden, setComponentHidden, noSteamOn, setNoSteamOn, smoothWeight, setSmoothWeight, onPrefs } from '../prefs.js';
+import { hiddenTabs, setTabHidden, COMPONENTS, isHidden, setComponentHidden, noSteamOn, setNoSteamOn, smoothWeight, setSmoothWeight, smoothPressure, setSmoothPressure, onPrefs } from '../prefs.js';
 import { t, setLang, pickLang, langChoice, setLangChoice, LANGS, LANG_NAMES } from '../../shared/i18n.js';
 
 const listButton = (ic, title, sub, onclick) => h('button', { class: 'list-item clickable as-button', onclick },
@@ -537,10 +537,12 @@ function shotTimeCard() {
 }
 
 // Live-Kurve: Abfrage-Takt während eines Bezugs (Server bzw. App im Direkt-Modus, sofort gespeichert) und Glätten der
-// Gewichtslinie (dieses Gerät)
+// Gewichts- und Drucklinie (dieses Gerät)
 function liveCurveCard() {
   const smooth = prefRow('tune', t('settings.shots.smooth'), t('settings.shots.smoothSub'),
     switchEl({ checked: smoothWeight(), label: t('settings.shots.smooth'), onChange: (on) => setSmoothWeight(on) }));
+  const smoothP = prefRow('speed', t('settings.shots.smoothPressure'), t('settings.shots.smoothPressureSub'),
+    switchEl({ checked: smoothPressure(), label: t('settings.shots.smoothPressure'), onChange: (on) => setSmoothPressure(on) }));
   const poll = h('div', {}, h('div', { class: 'muted small' }, t('settings.machine.loading')));
   (async () => {
     try {
@@ -568,7 +570,7 @@ function liveCurveCard() {
       poll.replaceChildren(h('div', { class: 'muted small' }, e.message));
     }
   })();
-  return h('div', {}, h('div', { class: 'list' }, smooth), h('div', { style: { height: '12px' } }), poll);
+  return h('div', {}, h('div', { class: 'list' }, smooth, smoothP), h('div', { style: { height: '12px' } }), poll);
 }
 
 function themeCard() {

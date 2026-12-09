@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Machine, DRIP } from '../web/shared/machine-core.js';
-import { shotMetrics, weightLine, thinCurve } from '../web/shared/shot-analysis.js';
+import { shotMetrics, weightLine, thinCurve, cupSize, cupAdvice, CUP, beanStock, roastAge, ROAST, smoothCurve } from '../web/shared/shot-analysis.js';
 import { MemoryStore } from '../web/shared/emitter.js';
 import { DEFAULTS } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
@@ -287,4 +287,136 @@ test('Gewichtslinie ohne Treppen, Kurve ausdünnen', () => {
   assert.equal(thin[0], long[0]);
   assert.equal(thin.at(-1), long.at(-1), 'Ende des Bezugs bleibt');
   assert.equal(thinCurve(c, 300), c);
+});
+
+test('Nachtropf-Lernen: Taste erkennen, Tasse gegen Ziel, neues Ziel', () => {
+  const targets = { single: 18, double: 40 };
+  assert.equal(cupSize({ script: { id: 8 }, weight: 30 }, targets), 'double', 'Skript 8 = Doppelt');
+  assert.equal(cupSize({ script: { id: 7 }, weight: 30 }, targets), 'single');
+  assert.equal(cupSize({ script: { id: 31 }, weight: 40 }, targets), null, 'eigenes Skript stoppt nicht über das Ziel');
+  assert.equal(cupSize({ weight: 41.3 }, targets), 'double', 'Taste an der Maschine: Ziel nahe der Ausbeute');
+  assert.equal(cupSize({ weight: 19.5 }, targets), 'single');
+  assert.equal(cupSize({ weight: 29 }, targets), null, 'weit weg von beiden Zielen');
+  const now = Date.parse('2026-12-09T12:00:00Z');
+  const shot = (weight, dripG, ago = 1, targetG = 40) => ({ weight, dripG, endedAt: new Date(now - ago * 3600e3).toISOString(), cup: { size: 'double', targetG } });
+  const shots = [shot(42.4, 3.4), shot(41.8, 3.0), shot(42.1, 3.2), shot(35, 0, 1, 44)];
+  const a = cupAdvice(shots, { size: 'double', targetG: 40, now });
+  assert.deepEqual(a, { size: 'double', targetG: 40, cupG: 40, n: 3, meanG: 42.1, dripG: 3.2, suggestG: 38 });
+  assert.equal(cupAdvice(shots.slice(0, 2), { size: 'double', targetG: 40, now }), null, `erst ab ${CUP.minShots} Bezügen`);
+  // Nach dem Senken auf 38 g zählt die gewünschte Tasse (40 g), nicht das neue Ziel
+  const after = [38, 39.6, 40.3, 40.1].map((w) => shot(w, 2, 1, 38));
+  assert.equal(cupAdvice(after, { size: 'double', targetG: 38, cup: { cupG: 40, targetG: 38 }, now }).suggestG, null, 'passt jetzt');
+  const old = [shot(42.4, 3, 24 * (CUP.days + 1)), shot(42, 3, 24 * (CUP.days + 2)), shot(42, 3, 24 * (CUP.days + 3))];
+  assert.equal(cupAdvice(old, { size: 'double', targetG: 40, now }), null, 'zu alte Bezüge zählen nicht');
+  const fixed = [shot(42, 3), shot(42, 3), { ...shot(42, 3), notes: { yieldG: 40 } }];
+  assert.equal(cupAdvice(fixed, { size: 'double', targetG: 40, now }).meanG, 41.3, 'korrigierte Ausbeute zählt');
+});
+
+test('Nachtropf-Lernen in der Maschine: Ziel am Bezug, Hinweis, Ziel übernehmen', async () => {
+  const m = machine();
+  const writes = [];
+  let targets = { singleDoseG: 18, doubleDoseG: 40 };
+  m.switches = async () => (m.state.switches = { ...targets });
+  m.setSwitches = async (b) => { writes.push(b); targets = { ...targets, ...b }; return { ok: true }; };
+  for (let i = 0; i < 3; i++) {
+    m._applyLive(diag(1));
+    m._applyLive(diag(3, 1000, { PU_LOADCELL_VOLUME: 0 }));
+    m._applyLive(diag(3, 25000, { PU_LOADCELL_VOLUME: 38.2 }));
+    m._applyLive(diag(4, 25300, { PU_LOADCELL_VOLUME: 38.2 }));
+    m._applyLive(diag(1, 25300, { PU_LOADCELL_VOLUME: 42.2 }));
+    m._drip.changedAt -= DRIP.quietMs;
+    m._applyLive(diag(1, 25300, { PU_LOADCELL_VOLUME: 42.2 }));
+    await new Promise((r) => setImmediate(r));
+  }
+  const shot = m.history.data.shots[0];
+  assert.deepEqual(shot.cup, { size: 'double', targetG: 40 });
+  assert.equal(shot.dripG, 4);
+  const a = await m.cupAdvice(shot);
+  assert.equal(a.suggestG, 38);
+  assert.equal(a.meanG, 42.2);
+  await assert.rejects(m.setCupTarget({ size: 'triple', targetG: 38, cupG: 40 }), /Taste/);
+  await assert.rejects(m.setCupTarget({ size: 'double', targetG: 0, cupG: 40 }), /zwischen 1 und 199/);
+  assert.deepEqual(await m.setCupTarget({ size: 'double', targetG: 38, cupG: 40 }), { ok: true, size: 'double', targetG: 38, cupG: 40 });
+  assert.deepEqual(writes, [{ doubleDoseG: 38 }]);
+  assert.deepEqual(m.history.data.settings.cup.double, { cupG: 40, targetG: 38 });
+  assert.equal(await m.cupAdvice(shot), null, 'Ziel geändert: alte Bezüge geben keinen Hinweis mehr');
+});
+
+test('Bohnen: Vorrat, Röstdatum, Foto', () => {
+  const at = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+  const m = machine([
+    { id: 'c', endedAt: at(1), timeMs: 28000 }, // ohne Bohne: zählt zur zuletzt notierten (Kenia)
+    { id: 'b', endedAt: at(2), timeMs: 28000, dose: { g: 18 }, notes: { bean: 'Kenia' } },
+    { id: 'a', endedAt: at(30), timeMs: 28000, dose: { g: 18 }, notes: { bean: 'Kenia' } }, // vor der Packung
+  ]);
+  m.saveBean({ name: 'Kenia', roaster: 'Röst & Co', roastedAt: '2026-11-30', stockG: 250 });
+  let b = m.listBeans()[0];
+  assert.equal(b.roastedAt, '2026-11-30');
+  assert.equal(b.stockG, 250);
+  assert.equal(b.stock.shots, 0, 'Bezüge vor der Packung zählen nicht');
+  const kenia = m.history.data.beans.find((x) => x.name === 'Kenia');
+  kenia.stockAt = at(3);
+  b = m.listBeans()[0];
+  assert.deepEqual(b.stock, { usedG: 36, restG: 214, shots: 2, leftShots: 11, low: false });
+  // Gleiche Menge: Zähler bleibt; neue Packung (refill) setzt ihn zurück
+  const since = kenia.stockAt;
+  m.saveBean({ name: 'Kenia', stockG: 250 });
+  assert.equal(kenia.stockAt, since);
+  m.saveBean({ name: 'Kenia', refill: true });
+  assert.equal(m.listBeans()[0].stock.shots, 0);
+  assert.throws(() => m.saveBean({ name: 'Kenia', stockG: 0 }), /zwischen 1 und 5000 g/);
+  assert.throws(() => m.saveBean({ name: 'Kenia', roastedAt: '2099-01-01' }), /Röstdatum/);
+  assert.throws(() => m.saveBean({ name: 'Kenia', roastedAt: '30.11.2026' }), /Röstdatum/);
+  assert.throws(() => m.saveBean({ name: 'Kenia', photo: 'javascript:alert(1)' }), /Foto/);
+  assert.throws(() => m.saveBean({ name: 'Kenia', photo: `data:image/jpeg;base64,${'A'.repeat(70000)}` }), /Foto/);
+  m.saveBean({ name: 'Kenia', photo: 'data:image/jpeg;base64,AAAA' });
+  assert.equal(m.listBeans()[0].photo, 'data:image/jpeg;base64,AAAA');
+  assert.equal(m.shotDetail('b').beans[0].photo, undefined, 'Detailansicht ohne Fotos');
+  m.saveBean({ name: 'Kenya AA', rename: 'Kenia' });
+  assert.equal(m.listBeans()[0].photo, 'data:image/jpeg;base64,AAAA', 'Umbenennen behält Foto und Vorrat');
+  assert.equal(m.listBeans()[0].stockG, 250);
+  m.saveBean({ name: 'Kenya AA', photo: null, stockG: null, roastedAt: '' });
+  assert.deepEqual(Object.keys(m.history.data.beans.find((x) => x.name === 'Kenya AA')).sort(), ['name', 'roaster']);
+});
+
+test('Bohnen-Vorrat und Röstalter (Rechnung)', () => {
+  const day = 86400e3;
+  const now = Date.parse('2026-12-09T12:00:00Z');
+  assert.deepEqual(roastAge('2026-12-05', now), { days: 4, state: 'rest' });
+  assert.deepEqual(roastAge('2026-11-20', now), { days: 19, state: 'good' });
+  assert.equal(roastAge(new Date(now - (ROAST.oldDays + 1) * day).toISOString().slice(0, 10), now).state, 'old');
+  assert.equal(roastAge(null, now), null);
+  const beans = [{ name: 'A', stockG: 100, stockAt: new Date(now - 10 * day).toISOString() }, { name: 'B', stockG: 250, stockAt: new Date(now - 10 * day).toISOString() }];
+  const s = (d, bean, dose) => ({ endedAt: new Date(now - d * day).toISOString(), ...(bean ? { notes: { bean } } : {}), ...(dose ? { dose: { g: dose } } : {}) });
+  // neueste zuerst: B gewechselt, davor A
+  const shots = [s(1, null, 18), s(2, 'B', 18), s(3, null, null), s(4, 'A', 17), s(5, null, 19)];
+  const st = beanStock(beans, shots);
+  assert.deepEqual(st.B, { usedG: 36, restG: 214, shots: 2, leftShots: 11, low: false });
+  assert.deepEqual(st.A, { usedG: 34, restG: 66, shots: 2, leftShots: 3, low: true }, 'ohne Dosis: Schnitt der Bohne; davor ohne Bohne zählt nicht');
+  assert.deepEqual(beanStock([{ name: 'A', stockG: 100, stockAt: beans[0].stockAt }], [s(1, 'A', null)], { defaultDoseG: 18 }).A.usedG, 18, 'sonst Standard-Dosis');
+  assert.deepEqual(beanStock([{ name: 'A' }], shots), {}, 'ohne Packung kein Vorrat');
+  assert.equal(beanStock([{ name: 'C', stockG: 100, stockAt: beans[0].stockAt }], [s(1, 'C', null), s(20, 'X', 16)]).C.usedG, 16, 'sonst Schnitt der letzten Bezüge mit Dosis');
+});
+
+test('Druckkurve glätten: Stufen des Sensors werden zur Linie, Zittern wird gemittelt', () => {
+  // Sensor meldet etwa jede Sekunde neu, abgefragt alle 0,25 s: Treppe 0 → 1 → 2 → 3 bar, ab 4 s 9 bar gehalten
+  const c = [];
+  for (let i = 0; i < 16; i++) c.push([i * 0.25, Math.floor(i / 4), i / 10]);
+  for (let i = 16; i <= 40; i++) c.push([i * 0.25, 9, i / 10]);
+  const line = smoothCurve(c, { halfS: 0 });
+  assert.notEqual(line, c, 'Kopie');
+  assert.equal(c[2][1], 0, 'Original bleibt');
+  assert.equal(line[2][1], 0.5, 'zwischen zwei neuen Werten: Linie statt Stufe');
+  assert.equal(line[6][1], 1.5);
+  assert.equal(line[14][1], 6);
+  assert.equal(line[32][1], 9, 'gehaltener Druck bleibt flach');
+  assert.deepEqual(line.map((p) => p[2]), c.map((p) => p[2]), 'Gewicht unverändert');
+  // Echtes Halten (Vorbrühen 3 s bei 2 bar) bleibt flach bis zum Anstieg
+  const pre = [[0, 2], [0.5, 2], [1, 2], [1.5, 2], [2, 2], [2.5, 2], [3, 2], [3.5, 5], [4, 9], [4.5, 9]];
+  assert.deepEqual(smoothCurve(pre, { halfS: 0 }).map((p) => p[1]), [2, 2, 2, 2, 2, 2, 2, 5, 9, 9]);
+  // Kurze Spitze wird flacher, Punkt ohne Wert bleibt ohne
+  const spike = smoothCurve([[0, 9], [0.25, 9.1], [0.5, 8.9], [0.75, 12], [1, 9], [1.25, 9.1], [1.5, 8.9], [2, null]]);
+  assert.ok(spike[3][1] < 11 && spike[3][1] > 9);
+  assert.equal(spike[7][1], null);
+  assert.equal(smoothCurve([[0, 1]]).length, 1);
 });

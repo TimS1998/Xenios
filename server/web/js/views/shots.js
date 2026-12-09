@@ -4,7 +4,7 @@ import { h, icon, fmt, fmtInt, snackbar, sheet, confirmDialog, switchEl } from '
 import { api, store, subscribe, hasPaddle } from '../api.js';
 import { navigate } from '../app.js';
 import { isHidden } from '../prefs.js';
-import { shotMetrics, dialIn, shotSeconds, shotTimeMode } from '../../shared/shot-analysis.js';
+import { shotMetrics, dialIn, shotSeconds, shotTimeMode, roastAge } from '../../shared/shot-analysis.js';
 import { TASTE } from '../../shared/machine-core.js';
 import { quickRate, adviceNote } from './shot-detail.js';
 import { t, locale } from '../../shared/i18n.js';
@@ -15,6 +15,53 @@ export function careLeft(x) {
   if (x.unit === 'shots') return t('shots.care.leftShots', { n: x.left, count: fmtInt(x.left) });
   return x.left === 1 ? t('shots.care.tomorrow') : t('shots.care.leftDays', { n: x.left, count: fmtInt(x.left) });
 }
+// Foto der Bohne verkleinern (JPEG, weißer Grund für Logos mit Transparenz): passt als data:-URL in die Bohnen-Liste
+async function beanPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = url; });
+    for (const [side, q] of [[320, 0.82], [240, 0.75], [160, 0.7]]) {
+      const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = h('canvas', { width: Math.max(1, Math.round(img.naturalWidth * k)), height: Math.max(1, Math.round(img.naturalHeight * k)) });
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      const data = c.toDataURL('image/jpeg', q);
+      if (data.length <= 58000) return data;
+    }
+    throw new Error('too large');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function beanThumb(b, cls = '') {
+  return b.photo
+    ? h('img', { class: `bean-thumb ${cls}`, src: b.photo, alt: t('shots.beans.photoAlt', { name: b.name }) })
+    : h('span', { class: `bean-thumb empty ${cls}`, 'aria-hidden': 'true' }, icon('coffeeLine', 's20'));
+}
+
+// Vorrat kurz: „noch ~180 g ≈ 10 Bezüge“
+function stockText(st) {
+  if (!st) return null;
+  if (st.restG <= 0) return t('shots.beans.empty');
+  return [t('shots.beans.left', { g: fmtInt(st.restG) }), st.leftShots !== null ? t('shots.beans.leftShots', { n: fmtInt(st.leftShots) }) : null].filter(Boolean).join(' ');
+}
+
+// Vorrat und Röstung kurz: „Rösterei · noch ~180 g ≈ 10 Bezüge · geröstet vor 12 Tagen“ plus Hinweis-Badge
+function beanFacts(b) {
+  const st = b.stock;
+  const age = roastAge(b.roastedAt);
+  const left = stockText(st);
+  const roast = age ? (age.days === 0 ? t('shots.beans.roastToday') : t('shots.beans.roastDays', { n: fmtInt(age.days) })) : null;
+  const badges = [
+    st && (st.low || st.restG <= 0) ? h('span', { class: 'badge warn' }, st.restG <= 0 ? t('shots.beans.empty') : t('shots.beans.low')) : null,
+    age ? h('span', { class: `badge ${age.state === 'good' ? 'ok' : age.state === 'old' ? 'warn' : 'neutral'}` }, t(`shots.beans.${age.state}`)) : null,
+  ].filter(Boolean);
+  return { text: [b.roaster || null, left, roast].filter(Boolean).join(' · '), badges };
+}
+
 export function careSince(x) {
   if (x.lastAt === null) return t('shots.care.never');
   if (x.daysSince === 0) return t('shots.care.sinceLessThanDay', { shots: fmtInt(x.shotsSince) });
@@ -226,20 +273,61 @@ export function shotsView(root) {
     beansBox.replaceChildren(h('section', { class: 'card' },
       h('div', { class: 'row' }, icon('coffeeLine', 's20'), h('div', { class: 'grow' }, h('strong', {}, t('shots.beans.title'))),
         h('button', { class: 'btn text', onclick: () => editBean() }, icon('add', 's18'), t('shots.beans.new'))),
-      h('div', { class: 'list', style: { 'margin-top': '8px' } }, beans.map((b) => h('div', { class: 'list-item' },
-        h('div', { class: 'grow' }, h('div', { class: 'title' }, b.name), b.roaster ? h('div', { class: 'sub' }, b.roaster) : null),
+      h('div', { class: 'list', style: { 'margin-top': '8px' } }, beans.map((b) => {
+        const f = beanFacts(b);
+        return h('div', { class: 'list-item bean-item' },
+        beanThumb(b),
+        h('div', { class: 'grow' }, h('div', { class: 'title' }, b.name), f.text ? h('div', { class: 'sub' }, f.text) : null,
+          f.badges.length ? h('div', { class: 'bean-badges' }, f.badges) : null),
         h('button', { class: 'icon-btn', 'aria-label': t('shots.beans.renameAria', { name: b.name }), title: t('shots.beans.renameTitle'), onclick: () => editBean(b) }, icon('edit', 's20')),
-        h('button', { class: 'icon-btn', 'aria-label': t('shots.beans.removeAria', { name: b.name }), title: t('shots.beans.removeTitle'), onclick: () => removeBean(b) }, icon('del', 's20')))))), csvTile());
+        h('button', { class: 'icon-btn', 'aria-label': t('shots.beans.removeAria', { name: b.name }), title: t('shots.beans.removeTitle'), onclick: () => removeBean(b) }, icon('del', 's20')));
+      }))), csvTile());
   }
 
   function editBean(existing = null) {
     const name = h('input', { class: 'text', maxlength: 60, required: true, value: existing?.name || '', placeholder: t('shots.beans.namePlaceholder') });
     const roaster = h('input', { class: 'text', maxlength: 60, value: existing?.roaster || '', placeholder: t('shots.beans.roasterPlaceholder') });
+    const roasted = h('input', { class: 'text', type: 'date', value: existing?.roastedAt || '', max: new Date().toISOString().slice(0, 10) });
+    const stock = h('input', { class: 'text', type: 'number', inputmode: 'numeric', min: 1, max: 5000, step: 1, value: existing?.stockG ?? '', placeholder: t('shots.beans.stockPlaceholder') });
+    // Neue Packung gleicher Größe: Zähler ab jetzt (eine andere Menge startet ihn ohnehin neu)
+    let refill = false;
+    const refillBtn = existing?.stockG ? h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', onclick: () => {
+      refill = !refill;
+      refillBtn.setAttribute('aria-pressed', String(refill));
+    } }, t('shots.beans.refill')) : null;
+    const st = stockText(existing?.stock);
+    // Foto: undefined = unverändert, null = entfernen, sonst die neue data:-URL
+    let photo;
+    const preview = h('div', { class: 'bean-photo-preview' });
+    const showPhoto = () => {
+      const src = photo === undefined ? existing?.photo : photo;
+      preview.replaceChildren(beanThumb({ name: name.value || existing?.name || '', photo: src }, 'large'));
+      removePhoto.hidden = !src;
+    };
+    const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
+      const f = file.files?.[0];
+      file.value = '';
+      if (!f) return;
+      try {
+        photo = await beanPhoto(f);
+        showPhoto();
+      } catch {
+        snackbar(t('shots.beans.photoFail'));
+      }
+    } });
+    const pick = h('button', { type: 'button', class: 'btn tonal', onclick: () => file.click() }, icon('add', 's18'), t('shots.beans.photoPick'));
+    const removePhoto = h('button', { type: 'button', class: 'btn text', onclick: () => { photo = null; showPhoto(); } }, t('shots.beans.photoRemove'));
+    showPhoto();
     const err = h('p', { class: 'error', role: 'alert' });
     const ok = h('button', { class: 'btn filled wide', type: 'submit' }, existing ? t('common.save') : t('shots.beans.create'));
     const form = h('form', { class: 'stack' },
+      h('div', { class: 'row bean-photo-row' }, preview, h('div', { class: 'grow' }, h('div', { class: 'small muted' }, t('shots.beans.photo')), h('div', { class: 'row' }, pick, removePhoto)), file),
       h('label', { class: 'field' }, h('span', {}, t('shots.beans.name')), name),
       h('label', { class: 'field' }, h('span', {}, t('shots.beans.roaster')), roaster),
+      h('div', { class: 'grid2' },
+        h('label', { class: 'field' }, h('span', {}, t('shots.beans.roastedAt')), roasted),
+        h('label', { class: 'field' }, h('span', {}, t('shots.beans.stock')), stock)),
+      h('div', { class: 'row bean-stock-row' }, h('div', { class: 'grow small muted' }, st || t('shots.beans.stockHint')), refillBtn),
       err, ok);
     const close = sheet(existing ? t('shots.beans.editTitle') : t('shots.beans.newTitle'), form);
     setTimeout(() => name.focus(), 200);
@@ -247,9 +335,11 @@ export function shotsView(root) {
       e.preventDefault();
       ok.disabled = true;
       try {
-        const body = existing
-          ? { name: name.value.trim(), roaster: roaster.value.trim(), rename: existing.name }
-          : { name: name.value.trim(), roaster: roaster.value.trim() };
+        const body = {
+          name: name.value.trim(), roaster: roaster.value.trim(), roastedAt: roasted.value || null,
+          stockG: stock.value === '' ? null : Number(stock.value), refill, ...(photo !== undefined ? { photo } : {}),
+          ...(existing ? { rename: existing.name } : {}),
+        };
         const r = await api('/api/beans', { method: existing ? 'PUT' : 'POST', body });
         data.beans = r.beans;
         close();

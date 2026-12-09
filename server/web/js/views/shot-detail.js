@@ -35,6 +35,31 @@ export function adviceNote(a, recipe = null) {
       trail));
 }
 
+// Nachtropf-Lernen: Tasse im Schnitt gegen gewünschte Menge, mit Knopf für das neue Zielgewicht der Taste
+export function cupNote(c) {
+  if (!c?.suggestG) return null;
+  const size = t(`shots.cup.${c.size}`);
+  const text = h('div', { class: 'small' }, t('shots.cup.suggest', { size, from: fmtInt(c.targetG), to: fmtInt(c.suggestG) }));
+  const apply = h('button', { class: 'btn tonal', type: 'button', onclick: async () => {
+    apply.disabled = true;
+    try {
+      await api('/api/shots/cup', { method: 'POST', body: { size: c.size, targetG: c.suggestG, cupG: c.cupG } });
+      text.textContent = t('shots.cup.applied', { size, g: fmtInt(c.suggestG) });
+      apply.remove();
+    } catch (e) {
+      apply.disabled = false;
+      snackbar(e.message);
+    }
+  } }, icon('scale', 's18'), t('shots.cup.apply', { g: fmtInt(c.suggestG) }));
+  return h('div', { class: 'note advice dial cup-note' },
+    icon('scale', 's20'),
+    h('div', { class: 'grow' },
+      h('div', { class: 'dial-title' }, t('shots.cup.title', { mean: fmt(c.meanG), cup: fmt(c.cupG, Number.isInteger(c.cupG) ? 0 : 1) })),
+      h('div', { class: 'small' }, c.dripG ? t('shots.cup.drip', { g: fmt(c.dripG), n: c.n }) : t('shots.cup.shots', { n: c.n })),
+      text,
+      apply));
+}
+
 const NEW_BEAN = '__new__';
 
 // „18 g gemahlen (Ziel 18 g) in 9 s“: Ziel und Dauer nur, wenn bekannt
@@ -283,6 +308,7 @@ function paint(root, d, close, onChange, page = false) {
       kpiBox,
       hasGrinder() ? h('section', { class: 'card' }, h('h3', { class: 'card-head' }, icon('grinder', 's20'), t('shots.detail.grinder')), grindBox) : null,
       adviceBox,
+      cupNote(d.cup),
       h('section', { class: 'card' },
         h('h3', { class: 'card-head' }, icon('edit', 's20'), t('shots.detail.rating')),
         stars,
@@ -358,6 +384,7 @@ export async function quickRate(id, { taste = null, onChange } = {}) {
       body.replaceChildren(
         adviceNote(r.advice, shot.dose?.recipe) || h('p', { class: 'muted' }, t('shots.quick.saved')),
         markRef,
+        cupNote(d.cup),
         h('div', { class: 'row quick-actions' },
           h('button', { class: 'btn text', onclick: () => { close(); navigate(`/bezuege/bezug?id=${encodeURIComponent(shot.id)}`); } }, t('shots.quick.details')),
           h('span', { class: 'grow' }),

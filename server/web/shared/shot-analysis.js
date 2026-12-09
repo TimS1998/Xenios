@@ -156,23 +156,62 @@ export function thinCurve(curve, n) {
   return Array.from({ length: n }, (_, i) => curve[Math.round(i * step)]);
 }
 
-// Gewichtslinie ohne Treppen: Die Waage der Xenia meldet nur etwa alle 2 s einen neuen Wert, dazwischen steht er still.
-// Die Linie verbindet deshalb die Zeitpunkte, an denen ein neuer Wert kam. Steht ein Wert länger als holdS (vor dem ersten
-// Tropfen, nach dem Ende), bleibt die Linie dort flach. Live endet sie am letzten neuen Wert. Ergebnis: [[t, g], …]
-export function weightLine(curve, { live = false, holdS = 3 } = {}) {
+// Linie ohne Treppen: Waage (etwa alle 2 s) und Drucksensor der Xenia melden nicht bei jeder Abfrage einen neuen Wert,
+// dazwischen steht er still. Die Linie verbindet die Zeitpunkte, an denen ein neuer Wert kam. Steht ein Wert länger als
+// holdS (vor dem ersten Tropfen, echtes Halten), bleibt sie dort flach. Live endet sie am letzten neuen Wert.
+// Ergebnis: [[t, Wert], …]
+export function stepLine(curve, idx, { live = false, holdS = 3 } = {}) {
   const out = [];
   let first = null;
   let last = null;
   for (const p of curve || []) {
-    const w = p?.[2] == null ? NaN : Number(p[2]);
-    if (!Number.isFinite(w) || !Number.isFinite(p[0])) continue;
-    if (first && w === first[1]) { last = [p[0], w]; continue; }
+    const v = p?.[idx] == null ? NaN : Number(p[idx]);
+    if (!Number.isFinite(v) || !Number.isFinite(p[0])) continue;
+    if (first && v === first[1]) { last = [p[0], v]; continue; }
     if (last && last[0] - first[0] >= holdS) out.push(last);
-    first = [p[0], w];
+    first = [p[0], v];
     last = first;
     out.push(first);
   }
   if (last && last !== first && (!live || last[0] - first[0] >= holdS)) out.push(last);
+  return out;
+}
+
+export const weightLine = (curve, { live = false, holdS = 3 } = {}) => stepLine(curve, 2, { live, holdS });
+
+// Druck geglättet: erst die Stufen zur Linie (stepLine, kürzer gehaltene Werte), dann gleitender Mittelwert über
+// ±halfS Sekunden gegen Zittern. Die Form bleibt. Gibt eine Kopie zurück; Punkte ohne Wert bleiben ohne.
+export function smoothCurve(curve, { idx = 1, holdS = 2, halfS = 0.4, live = false } = {}) {
+  if (!Array.isArray(curve) || curve.length < 3) return curve;
+  const knots = stepLine(curve, idx, { live, holdS });
+  const val = (p) => (p?.[idx] == null ? NaN : Number(p[idx]));
+  let k = 0;
+  const line = curve.map((p) => {
+    const v = val(p);
+    if (!Number.isFinite(v) || !knots.length) return v;
+    while (k < knots.length - 1 && knots[k + 1][0] <= p[0]) k++;
+    const [t0, v0] = knots[k];
+    const next = knots[k + 1];
+    if (!next || p[0] <= t0) return p[0] < t0 ? v : v0;
+    return v0 + ((next[1] - v0) * (p[0] - t0)) / (next[0] - t0);
+  });
+  const out = new Array(curve.length);
+  let lo = 0;
+  let hi = 0;
+  let sum = 0;
+  let n = 0;
+  for (let i = 0; i < curve.length; i++) {
+    const t0 = curve[i][0];
+    for (; hi < curve.length && curve[hi][0] <= t0 + halfS; hi++) {
+      if (Number.isFinite(line[hi])) { sum += line[hi]; n++; }
+    }
+    for (; curve[lo][0] < t0 - halfS; lo++) {
+      if (Number.isFinite(line[lo])) { sum -= line[lo]; n--; }
+    }
+    const p = curve[i].slice();
+    if (n && Number.isFinite(line[i])) p[idx] = Math.round((sum / n) * 100) / 100;
+    out[i] = p;
+  }
   return out;
 }
 
@@ -304,4 +343,89 @@ export function dialIn(shot, earlier = [], mode = 'total') {
   if (fast) return out('finer', 1, t('shots.analysis.dial.fast', { time }));
   if (slow) return out('coarser', 1, t('shots.analysis.dial.slow', { time }));
   return null;
+}
+
+const r1 = (v) => Math.round(v * 10) / 10;
+const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+
+// --- Nachtropf-Lernen: Tasse gegen Zielgewicht der Waage ---
+// Die Xenia stoppt die Pumpe kurz vor dem Zielgewicht der Taste (MA_BEVERAGE_WEIGHT_*_INT_SCALE); was danach nachläuft,
+// landet trotzdem in der Tasse. Aus den letzten Bezügen mit demselben Ziel ergibt sich, wie weit die Tasse daneben liegt.
+export const CUP = { minShots: 3, maxShots: 8, days: 21, minDiffG: 1 };
+const CUP_SIZES = ['single', 'double'];
+
+// Welche Taste hat den Bezug über die Waage beendet? Skript 7/8 sicher, eigenes Skript nie, sonst (Taste an der
+// Maschine) das Ziel nahe der Ausbeute.
+export function cupSize(shot, targets = {}) {
+  const id = shot?.script?.id;
+  if (id === 7 || id === 8) return targets[id === 7 ? 'single' : 'double'] > 0 ? (id === 7 ? 'single' : 'double') : null;
+  if (id !== undefined && id !== null) return null;
+  const w = Number(shot?.weight);
+  if (!(w > 0)) return null;
+  const near = CUP_SIZES.filter((k) => targets[k] > 0 && Math.abs(w - targets[k]) <= Math.max(6, targets[k] * 0.2))
+    .sort((a, b) => Math.abs(w - targets[a]) - Math.abs(w - targets[b]));
+  return near[0] ?? null;
+}
+
+// Hinweis für eine Taste: Tasse im Schnitt gegen gewünschte Menge. Gewünscht ist das Ziel der Maschine, außer Xenios
+// hat das Ziel selbst gesenkt/erhöht (cup = { cupG, targetG }, gilt nur solange das Ziel noch so steht).
+// shots: neueste zuerst. suggestG: neues Ziel, null = passt.
+export function cupAdvice(shots, { size, targetG, cup = null, now = Date.now() } = {}) {
+  if (!CUP_SIZES.includes(size) || !(targetG > 0)) return null;
+  const cupG = cup?.targetG === targetG && cup.cupG > 0 ? cup.cupG : targetG;
+  const recent = (shots || []).filter((s) => s.cup?.size === size && s.cup.targetG === targetG && (s.notes?.yieldG ?? s.weight) > 0
+    && now - Date.parse(s.endedAt) <= CUP.days * 86400e3).slice(0, CUP.maxShots);
+  if (recent.length < CUP.minShots) return null;
+  const meanG = avg(recent.map((s) => s.notes?.yieldG ?? s.weight));
+  const drips = recent.map((s) => s.dripG).filter((v) => v > 0);
+  const diff = cupG - meanG;
+  const next = Math.min(199, Math.max(1, targetG + Math.round(diff)));
+  return { size, targetG, cupG, n: recent.length, meanG: r1(meanG), dripG: drips.length ? r1(avg(drips)) : null,
+    suggestG: Math.abs(diff) >= CUP.minDiffG && next !== targetG ? next : null };
+}
+
+// --- Bohnen: Vorrat und Frische ---
+// Röstung: die ersten Tage ausgasen lassen, nach einigen Wochen verliert die Bohne an Aroma
+export const ROAST = { restDays: 7, oldDays: 42 };
+export const LOW_SHOTS = 5;
+
+export function roastAge(roastedAt, now = Date.now()) {
+  const t0 = Date.parse(roastedAt);
+  if (!roastedAt || !Number.isFinite(t0)) return null;
+  const days = Math.max(0, Math.floor((now - t0) / 86400e3));
+  return { days, state: days < ROAST.restDays ? 'rest' : days > ROAST.oldDays ? 'old' : 'good' };
+}
+
+// Verbrauch je Bohne seit der eingetragenen Packung (stockG ab stockAt). Bezüge ohne Bohne zählen zur zuletzt
+// notierten – die steckt meist noch in der Mühle. Ohne bekannte Dosis gilt der Schnitt der übrigen Bezüge dieser
+// Bohne, sonst die Standard-Dosis, sonst der Schnitt der letzten Bezüge mit Dosis.
+// shots: neueste zuerst. Ergebnis: { [Name]: { usedG, restG, shots, leftShots, low } }
+export function beanStock(beans, shots, { defaultDoseG = null } = {}) {
+  const open = new Map((beans || []).filter((b) => b.stockG > 0 && Number.isFinite(Date.parse(b.stockAt)))
+    .map((b) => [b.name, { since: Date.parse(b.stockAt), doses: [], unknown: 0 }]));
+  if (!open.size) return {};
+  const doseOf = (s) => Number(s.notes?.doseG ?? s.dose?.g ?? s.doseDefaultG);
+  const recent = (shots || []).map(doseOf).filter((d) => d > 0).slice(0, 20);
+  const fallback = defaultDoseG > 0 ? defaultDoseG : recent.length ? avg(recent) : null;
+  let current = null;
+  for (let i = (shots?.length || 0) - 1; i >= 0; i--) {
+    const s = shots[i];
+    if (s.notes?.bean) current = s.notes.bean;
+    const u = open.get(current);
+    if (!u || !(Date.parse(s.endedAt) >= u.since)) continue;
+    const dose = doseOf(s);
+    if (dose > 0) u.doses.push(dose);
+    else u.unknown++;
+  }
+  const out = {};
+  for (const b of beans) {
+    const u = open.get(b.name);
+    if (!u) continue;
+    const per = u.doses.length ? avg(u.doses) : fallback;
+    const usedG = u.doses.reduce((x, y) => x + y, 0) + (per ? u.unknown * per : 0);
+    const restG = Math.max(0, b.stockG - usedG);
+    const leftShots = per ? Math.floor(restG / per) : null;
+    out[b.name] = { usedG: r1(usedG), restG: r1(restG), shots: u.doses.length + u.unknown, leftShots, low: leftShots !== null && leftShots <= LOW_SHOTS };
+  }
+  return out;
 }
