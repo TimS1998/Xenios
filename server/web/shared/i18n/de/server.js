@@ -221,6 +221,7 @@ export default {
     forbidden: 'Das Mahlkönig-Konto darf keine Cloud-Rezepte anlegen (HTTP {status}). Im Web-Dashboard admin.sync.mahlkoenig.com geht das nur mit einem Business-Konto.',
     failed: 'Mahlkönig-Cloud antwortet mit HTTP {status} ({what})',
     noSlots: 'Die Plätze der Mühle sind mit diesem Mahlkönig-Konto nicht lesbar',
+    slotStoreForeign: 'Die Mahlkönig-Cloud findet Store {store} für dieses Konto nicht (Store eines Company-Kontos?). Das Rezept ist angelegt: in der Mahlkönig-App als Cloud-Rezept auswählen.',
     slotForbidden: 'Plätze an der Mühle belegen darf nur ein Business-Konto. Das Rezept ist angelegt: in der Mahlkönig-App als Cloud-Rezept auswählen.',
     noRecipeId: 'Mahlkönig-Cloud hat das Rezept nicht bestätigt',
     badSize: 'Größe: single oder double',

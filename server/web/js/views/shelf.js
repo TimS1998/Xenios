@@ -99,6 +99,9 @@ function grinderValues(v) {
 const missingNote = (v) => h('div', { class: 'bean-warn small' }, h('div', {}, icon('warn', 's16'),
   t('shots.beans.grinder.missing', { fields: v.missing.map((k) => t(`shots.beans.grinder.field.${k}`)).join(', ') })));
 
+// Platz der Mühle (0–5), den der Dialog „An Mühle“ für Doppelt vorwählt: Platz 6
+const DOUBLE_SLOT = 5;
+
 const PART = {
   get singleG() { return t('shots.beans.partSingle'); }, get targetG() { return t('shots.beans.partTarget'); }, get tempC() { return t('shots.beans.partTemp'); },
   get scriptId() { return t('shots.beans.partProfile'); },
@@ -270,7 +273,8 @@ export function shelfView(root) {
         ...slots.map((x) => h('option', { value: String(x.slot), selected: value === x.slot },
           x.name ? t('shots.beans.grinder.slotTaken', { n: x.slot + 1, name: x.name }) : t('shots.beans.grinder.slotEmpty', { n: x.slot + 1 }))));
       pick.slot = () => (!slotsOk || sel.value === '' ? null : Number(sel.value));
-      pick.fill(cloud.slots, last?.slot ?? null);
+      // Doppelt standardmäßig auf Platz 6; Einfach auf den zuletzt genutzten, solange der nicht Platz 6 ist
+      pick.fill(cloud.slots, v.size === 'double' ? DOUBLE_SLOT : last?.slot !== DOUBLE_SLOT ? last?.slot ?? null : null);
       pick.block = h('div', { class: 'bean-block' },
         h('div', { class: 'row toggle-row' },
           h('div', { class: 'grow' }, h('div', { class: 'title' }, sizeLabel(v.size)),

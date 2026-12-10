@@ -161,6 +161,12 @@ function fakeSync() {
     if (opts.headers?.Authorization !== 'Bearer tok') return reply(401, {});
     if (s.deny && p.startsWith('/admin-service/cloud-recipe')) return reply(403, {});
     if (s.home && ['/admin-service/device/query', '/admin-service/cloud-recipe-slot/query'].includes(p)) return reply(403, {});
+    // Store-Nummer des Company-Kontos, angemeldet im normalen Modus (so am 10.12.2026 an der echten Cloud gesehen)
+    if (s.foreignStore) {
+      if (p === '/admin-service/device/query') return reply(403, {});
+      if (p === '/admin-service/cloud-recipe-slot/query') return reply(200, { rows: 0, items: [] });
+      if (p === '/admin-service/cloud-recipe-slot/create') return reply(400, { code: '400 BAD_REQUEST', type: 'jakarta.persistence.EntityNotFoundException', level: 3, text: 'null' });
+    }
     if (p === '/mobile-service/device/query') return reply(200, { items: [{ deviceId: 'dev-1', serial: 'E64-1', type: 'E64WS' }] });
     if (p === '/admin-service/cloud-recipe-slot/find-device-slots') {
       return s.deviceSlots && u.searchParams.get('deviceId') === 'dev-1' ? reply(200, s.deviceSlots) : reply(404, {});
@@ -295,6 +301,31 @@ test('Cloud: normales Konto legt an, Plätze nur wenn lesbar, Platz-Fehler läss
   assert.equal(r.slotError, 'Mahlkönig-Cloud antwortet mit HTTP 400 (cloud-recipe-slot/create): Recipe does not belong to company');
   assert.equal(cloudReason({ message: 'kaputt' }), 'kaputt');
   assert.equal(cloudReason(null), '');
+  assert.equal(cloudReason({ code: '400 BAD_REQUEST', type: 'jakarta.persistence.EntityNotFoundException', text: 'null' }), 'EntityNotFoundException');
+});
+
+test('Cloud: Store gehört nicht zum Konto – Plätze der Mühle oder klarer Hinweis, Rezept bleibt', async () => {
+  const sync = fakeSync();
+  sync.foreignStore = true;
+  const cloud = new SyncCloud({ dataDir: os.tmpdir(), mahlkoenig: { email: 'ich@example.de', password: 'geheim', storeId: 10035 } }, { fetchImpl: sync.fetch, store: memStore() });
+  let v = await cloud.view();
+  assert.deepEqual([v.storeId, v.slotMode], [10035, 'store'], 'leere Plätze-Abfrage sieht erst wie ein Store aus');
+  let r = await cloud.send(BEAN, 'double', { slot: 5 });
+  assert.equal(r.slot, null);
+  assert.match(r.slotError, /Store 10035 für dieses Konto nicht.*Mahlkönig-App/);
+  assert.equal(sync.recipes[500].status, 'PUBLISHED');
+  v = await cloud.view();
+  assert.equal(v.slots, null, 'Store wird danach gemieden: nur anlegen');
+
+  // Mit lesbaren Plätzen der Mühle: gleich dorthin, ohne Store-Nummer
+  const s2 = fakeSync();
+  s2.foreignStore = true;
+  s2.deviceSlots = [];
+  const c2 = new SyncCloud({ dataDir: os.tmpdir(), mahlkoenig: { email: 'ich@example.de', password: 'geheim', storeId: 10035 } }, { fetchImpl: s2.fetch, store: memStore() });
+  r = await c2.send(BEAN, 'double', { slot: 5 });
+  assert.deepEqual([r.slot, r.slotError], [5, undefined]);
+  assert.deepEqual(s2.putMany, [{ deviceId: 'dev-1', slot: 5, recipe: { cloudRecipeId: 500 } }]);
+  assert.equal((await c2.view()).slotMode, 'device');
 });
 
 // --- Über die API (Einstellungen, Senden aus dem Kaffeeregal) ----------------------------------------------------

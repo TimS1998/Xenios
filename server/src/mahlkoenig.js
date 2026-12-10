@@ -18,13 +18,18 @@ const SLOTS = 6;
 // Zugang gilt laut Dashboard einige Minuten; spätestens dann neu anmelden
 const TOKEN_MAX_S = 600;
 
-// Begründung der Cloud aus einer Fehlerantwort: messages[] wie in den Abfragen des Dashboards, sonst message/error
+// Begründung der Cloud aus einer Fehlerantwort: messages[] wie in den Abfragen des Dashboards, sonst message/error,
+// sonst {type: Java-Ausnahme, text} (z. B. jakarta.persistence.EntityNotFoundException mit text "null")
 export function cloudReason(data) {
   if (!data || typeof data !== 'object') return '';
   const list = Array.isArray(data.messages) ? data.messages : [];
   const texts = list.map((m) => (typeof m === 'string' ? m : m?.text || m?.message || m?.description || m?.key || m?.code || ''))
     .filter(Boolean);
   if (!texts.length) for (const k of ['message', 'error_description', 'error', 'detail', 'title']) if (typeof data[k] === 'string' && data[k]) texts.push(data[k]);
+  if (!texts.length) {
+    if (typeof data.type === 'string' && data.type) texts.push(data.type.split('.').pop());
+    if (typeof data.text === 'string' && data.text && data.text !== 'null') texts.push(data.text);
+  }
   return texts.join('; ').replace(/\s+/g, ' ').slice(0, 200);
 }
 
@@ -102,10 +107,10 @@ export class SyncCloud {
       r = await this._send(method, apiPath, { body, query, token: this._token.access });
     }
     const what = apiPath.split('/').slice(-2).join('/');
-    const fail = (status, text) => Object.assign(httpError(status, text), { upstream: r.status });
+    const why = r.status < 200 || r.status >= 300 ? cloudReason(r.data) : '';
+    const fail = (status, text) => Object.assign(httpError(status, text), { upstream: r.status, reason: why });
     if (r.status === 401 || r.status === 403) throw fail(403, t('server.cloud.forbidden', { status: r.status }));
     if (r.status < 200 || r.status >= 300) {
-      const why = cloudReason(r.data);
       log.warn(`${method} ${apiPath}: HTTP ${r.status}${why ? ` – ${why}` : ''}${r.data && !why ? ` – ${JSON.stringify(r.data).slice(0, 300)}` : ''}`);
       throw fail(502, t('server.cloud.failed', { status: r.status, what }) + (why ? `: ${why}` : ''));
     }
@@ -133,8 +138,12 @@ export class SyncCloud {
     const find = async (apiPath, body) => ((await this._optional('POST', apiPath, { body }))?.items || [])
       .find((d) => [d.model, d.type, d.subType].includes(MODEL)) || null;
     const paging = { pageSize: 50, firstResult: 0, pager: { firstResult: 0, pageSize: 50 } };
-    const grinder = await find('/admin-service/device/query', { ...(fixed ? { storeId: fixed } : {}), ...paging })
-      ?? await find('/mobile-service/device/query', paging);
+    let grinder = await find('/admin-service/device/query', { ...(fixed ? { storeId: fixed } : {}), ...paging });
+    let via = grinder ? 'Dashboard' : null;
+    if (!grinder) {
+      grinder = await find('/mobile-service/device/query', paging);
+      if (grinder) via = 'App';
+    }
     const name = grinder?.store?.info?.name ?? grinder?.store?.name ?? null;
     this._where = {
       storeId: fixed ?? grinder?.storeId ?? null,
@@ -142,17 +151,19 @@ export class SyncCloud {
       serial: grinder?.serial ?? null,
       deviceId: grinder?.deviceId ?? null,
     };
-    return this._where;
+    const w = this._where;
+    log.info(`Mühle ${grinder ? `${w.serial ?? w.deviceId} (Geräteliste ${via})` : 'nicht gefunden'}, Store ${w.storeId ?? '–'}${fixed ? ' (Einstellungen)' : ''}`);
+    return w;
   }
 
   // Plätze 1–6 der Mühle (slot 0–5) mit dem dort liegenden Cloud-Rezept. Erst die Plätze des Stores (wie im
   // Dashboard), sonst die der Mühle selbst (find-device-slots, im Dashboard-Code nicht zu sehen, nur lesend geprüft);
   // null = keine lesbar, dann nur anlegen. Die Mühle holt ihre Plätze selbst aus der Cloud.
   async slots() {
-    const { storeId, deviceId } = await this.where();
+    const { storeId, deviceId, storeOff } = await this.where();
     let items = null;
     this._slotMode = null;
-    if (storeId) {
+    if (storeId && !storeOff) {
       items = (await this._optional('POST', '/admin-service/cloud-recipe-slot/query', { body: { model: MODEL, storeId, pageSize: SLOTS, firstResult: 0 } }))?.items ?? null;
       if (items) this._slotMode = 'store';
     }
@@ -188,15 +199,25 @@ export class SyncCloud {
 
   // Rezept id auf Platz slot legen: im Store den belegten Platz erst freigeben, an der Mühle selbst ersetzen
   async _place(id, slot) {
-    const { storeId, deviceId } = await this.where();
+    const w = await this.where();
     const list = await this.slots();
     if (!list) throw httpError(409, t('server.cloud.noSlots'));
-    if (this._slotMode === 'device') {
-      await this._api('POST', '/admin-service/cloud-recipe-slot/put-many', { body: [{ deviceId, slot, recipe: { cloudRecipeId: id }, ...(storeId ? { storeId } : {}) }] });
-      return;
-    }
+    const onDevice = () => this._api('POST', '/admin-service/cloud-recipe-slot/put-many', {
+      body: [{ deviceId: w.deviceId, slot, recipe: { cloudRecipeId: id }, ...(w.storeId && !w.storeOff ? { storeId: w.storeId } : {}) }],
+    });
+    if (this._slotMode === 'device') return onDevice();
     if (list[slot].slotId !== null) await this._api('DELETE', '/admin-service/cloud-recipe-slot/', { query: { key: list[slot].slotId } });
-    await this._api('POST', '/admin-service/cloud-recipe-slot/create', { body: { slot, storeId, recipe: { cloudRecipeId: id } } });
+    try {
+      await this._api('POST', '/admin-service/cloud-recipe-slot/create', { body: { slot, storeId: w.storeId, recipe: { cloudRecipeId: id } } });
+    } catch (e) {
+      // Store eines anderen Kontos (Store-Nummer des Company-Kontos, angemeldet im normalen Modus): Die Plätze-Abfrage
+      // liefert dann leer, das Anlegen „EntityNotFound“. Store bis zur nächsten Anmeldung meiden, Plätze der Mühle versuchen.
+      if (e.upstream !== 400 || !/EntityNotFound/.test(e.reason)) throw e;
+      w.storeOff = true;
+      log.info(`Store ${w.storeId} ist für dieses Konto nicht nutzbar (${e.reason}), versuche die Plätze der Mühle`);
+      if ((await this.slots()) && this._slotMode === 'device') return onDevice();
+      throw httpError(409, t('server.cloud.slotStoreForeign', { store: w.storeId }));
+    }
   }
 
   // Rezept einer Bohne für eine Größe senden: anlegen, veröffentlichen (danach unveränderlich), optional auf Platz

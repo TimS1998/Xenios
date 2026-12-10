@@ -221,6 +221,7 @@ export default {
     forbidden: 'This Mahlkönig account may not create cloud recipes (HTTP {status}). In the web dashboard admin.sync.mahlkoenig.com this needs a business account.',
     failed: 'Mahlkönig cloud answers HTTP {status} ({what})',
     noSlots: 'The grinder’s slots cannot be read with this Mahlkönig account',
+    slotStoreForeign: 'The Mahlkönig cloud cannot find store {store} for this account (store of a company account?). The recipe was created: pick it as a cloud recipe in the Mahlkönig app.',
     slotForbidden: 'Only a business account may fill slots on the grinder. The recipe was created: pick it as a cloud recipe in the Mahlkönig app.',
     noRecipeId: 'Mahlkönig cloud did not confirm the recipe',
     badSize: 'Size: single or double',
