@@ -18,6 +18,16 @@ const SLOTS = 6;
 // Zugang gilt laut Dashboard einige Minuten; spätestens dann neu anmelden
 const TOKEN_MAX_S = 600;
 
+// Begründung der Cloud aus einer Fehlerantwort: messages[] wie in den Abfragen des Dashboards, sonst message/error
+export function cloudReason(data) {
+  if (!data || typeof data !== 'object') return '';
+  const list = Array.isArray(data.messages) ? data.messages : [];
+  const texts = list.map((m) => (typeof m === 'string' ? m : m?.text || m?.message || m?.description || m?.key || m?.code || ''))
+    .filter(Boolean);
+  if (!texts.length) for (const k of ['message', 'error_description', 'error', 'detail', 'title']) if (typeof data[k] === 'string' && data[k]) texts.push(data[k]);
+  return texts.join('; ').replace(/\s+/g, ' ').slice(0, 200);
+}
+
 export class SyncCloud {
   constructor(cfg, { fetchImpl = (...a) => globalThis.fetch(...a), base = SYNC_API, store } = {}) {
     this.cfg = cfg;
@@ -94,7 +104,11 @@ export class SyncCloud {
     const what = apiPath.split('/').slice(-2).join('/');
     const fail = (status, text) => Object.assign(httpError(status, text), { upstream: r.status });
     if (r.status === 401 || r.status === 403) throw fail(403, t('server.cloud.forbidden', { status: r.status }));
-    if (r.status < 200 || r.status >= 300) throw fail(502, t('server.cloud.failed', { status: r.status, what }));
+    if (r.status < 200 || r.status >= 300) {
+      const why = cloudReason(r.data);
+      log.warn(`${method} ${apiPath}: HTTP ${r.status}${why ? ` – ${why}` : ''}${r.data && !why ? ` – ${JSON.stringify(r.data).slice(0, 300)}` : ''}`);
+      throw fail(502, t('server.cloud.failed', { status: r.status, what }) + (why ? `: ${why}` : ''));
+    }
     return r.data;
   }
 

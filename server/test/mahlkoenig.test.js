@@ -13,7 +13,7 @@ import { generateVapidKeys } from '../src/push.js';
 import { setLogLevel } from '../src/log.js';
 import { GbsProxy } from '../src/gbs.js';
 import { DblBrew } from '../src/gbs-dbl.js';
-import { SyncCloud } from '../src/mahlkoenig.js';
+import { SyncCloud, cloudReason } from '../src/mahlkoenig.js';
 import { timeAtWeight, grinderRecipe } from '../web/shared/shot-analysis.js';
 import { Emitter } from '../web/shared/emitter.js';
 
@@ -170,6 +170,7 @@ function fakeSync() {
       return reply(200, body);
     }
     if (p === '/admin-service/cloud-recipe-slot/create' && s.denySlotCreate) return reply(403, {});
+    if (p === '/admin-service/cloud-recipe-slot/create' && s.rejectSlot) return reply(400, { messages: [{ type: 'ERROR', text: s.rejectSlot }] });
     if (p === '/admin-service/device/query') return reply(200, { rows: 1, items: [{ deviceId: 1, serial: 'E64-1', type: 'E64WS', storeId: 10035, store: { info: { name: 'Zuhause' } } }] });
     if (p === '/admin-service/cloud-recipe-slot/query') return reply(200, { rows: s.slots.length, items: s.slots });
     if (p === '/admin-service/cloud-recipe/create') {
@@ -287,6 +288,13 @@ test('Cloud: normales Konto legt an, Plätze nur wenn lesbar, Platz-Fehler läss
   assert.equal(r.slot, null);
   assert.match(r.slotError, /Business-Konto.*Mahlkönig-App/);
   assert.equal(biz.recipes[500].status, 'PUBLISHED');
+  // Cloud lehnt den Platz ab (400): ihre Begründung steht in der Meldung
+  biz.denySlotCreate = false;
+  biz.rejectSlot = 'Recipe does not belong to company';
+  r = await c2.send(BEAN, 'single', { slot: 5 });
+  assert.equal(r.slotError, 'Mahlkönig-Cloud antwortet mit HTTP 400 (cloud-recipe-slot/create): Recipe does not belong to company');
+  assert.equal(cloudReason({ message: 'kaputt' }), 'kaputt');
+  assert.equal(cloudReason(null), '');
 });
 
 // --- Über die API (Einstellungen, Senden aus dem Kaffeeregal) ----------------------------------------------------
