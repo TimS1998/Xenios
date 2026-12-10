@@ -220,7 +220,8 @@ export default {
     loginFailed: 'Mahlkönig rejected the login: wrong email or password',
     forbidden: 'This Mahlkönig account may not create cloud recipes (HTTP {status}). In the web dashboard admin.sync.mahlkoenig.com this needs a business account.',
     failed: 'Mahlkönig cloud answers HTTP {status} ({what})',
-    noStore: 'No E64 WS found in the Mahlkönig account – enter the store number',
+    noSlots: 'The grinder’s slots cannot be read with this Mahlkönig account',
+    slotForbidden: 'Only a business account may fill slots on the grinder. The recipe was created: pick it as a cloud recipe in the Mahlkönig app.',
     noRecipeId: 'Mahlkönig cloud did not confirm the recipe',
     badSize: 'Size: single or double',
     badSlot: 'Slot: 1 to 6 or none',
@@ -232,6 +233,8 @@ export default {
     beanNotFound: 'Bean not found',
     works: 'Signed in',
     worksDetail: 'Store {store}{grinder}',
+    worksCreateOnly: 'Recipes are created; they reach the grinder through the Mahlkönig app (slots only with a business account and store)',
+    worksDevice: 'Grinder {grinder}: slots are filled directly',
     grinderSerial: ', grinder {serial}',
   },
   // Sicherung einspielen (Einstellungen → Server)

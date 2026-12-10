@@ -194,6 +194,8 @@ export default {
       missing: 'Missing in the recipe: {fields}',
       field: { grindWeightG: 'dose', brewWeightG: 'target weight', brewTimeS: 'target time', coarseness: 'grind as a number in µm' },
       account: 'Mahlkönig account · store {store}',
+      accountNoStore: 'Mahlkönig account',
+      createOnly: 'Xenios creates the recipes as cloud recipes. This account cannot read the grinder’s slots: pick the recipe as a cloud recipe in the Mahlkönig app and put it on the grinder.',
       slot: 'Slot on the grinder',
       slotNone: 'Only create (pick it in the Mahlkönig app)',
       slotEmpty: 'Slot {n} · free',

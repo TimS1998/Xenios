@@ -376,11 +376,11 @@ export default {
   cloud: {
     card: 'Mahlkönig cloud (recipes)',
     hint: 'Send coffee-shelf recipes to the grinder as cloud recipes: create, publish and put them on a slot. Xenios uses the same interface as the web dashboard admin.sync.mahlkoenig.com. It is not official and may change.',
-    account: 'A business account works. Whether a regular account from the Mahlkönig app is enough, the test will show.',
+    account: 'A regular account from the Mahlkönig app creates recipes; they then reach the grinder through the app (pick them as a cloud recipe). With a business account Xenios also puts them straight onto a slot of the grinder.',
     email: 'Mahlkönig account email',
     password: 'Mahlkönig account password',
     store: 'Store number',
-    storeAuto: 'automatic (store of the E64 WS)',
+    storeAuto: 'optional, only for slots (otherwise automatic)',
     stored: 'The password is stored encrypted on the server and only sent to sync.mahlkoenig.com.',
   },
   gbs: {

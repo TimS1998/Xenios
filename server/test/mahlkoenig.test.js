@@ -144,8 +144,10 @@ test('DBL: Zeit bis zum Gewicht der Mühle, darunter interpoliert, darüber hoch
 });
 
 // --- Mahlkönig-Cloud (nachgestellt) ------------------------------------------------------------------------------
+// home = normales Konto: Dashboard-Geräteliste und Store-Plätze gesperrt, Mühle über die Geräteliste der App;
+// deviceSlots = Plätze der Mühle selbst (null = gibt es nicht); denySlotCreate = Store-Platz anlegen verboten
 function fakeSync() {
-  const s = { calls: [], recipes: {}, slots: [], nextId: 500, nextSlot: 70, password: 'geheim', deny: false };
+  const s = { calls: [], recipes: {}, slots: [], nextId: 500, nextSlot: 70, password: 'geheim', deny: false, home: false, deviceSlots: null, putMany: [], denySlotCreate: false };
   s.fetch = async (url, opts = {}) => {
     const u = new URL(url);
     const p = u.pathname.replace(/^\/api/, '');
@@ -158,6 +160,16 @@ function fakeSync() {
     }
     if (opts.headers?.Authorization !== 'Bearer tok') return reply(401, {});
     if (s.deny && p.startsWith('/admin-service/cloud-recipe')) return reply(403, {});
+    if (s.home && ['/admin-service/device/query', '/admin-service/cloud-recipe-slot/query'].includes(p)) return reply(403, {});
+    if (p === '/mobile-service/device/query') return reply(200, { items: [{ deviceId: 'dev-1', serial: 'E64-1', type: 'E64WS' }] });
+    if (p === '/admin-service/cloud-recipe-slot/find-device-slots') {
+      return s.deviceSlots && u.searchParams.get('deviceId') === 'dev-1' ? reply(200, s.deviceSlots) : reply(404, {});
+    }
+    if (p === '/admin-service/cloud-recipe-slot/put-many') {
+      s.putMany.push(...body);
+      return reply(200, body);
+    }
+    if (p === '/admin-service/cloud-recipe-slot/create' && s.denySlotCreate) return reply(403, {});
     if (p === '/admin-service/device/query') return reply(200, { rows: 1, items: [{ deviceId: 1, serial: 'E64-1', type: 'E64WS', storeId: 10035, store: { info: { name: 'Zuhause' } } }] });
     if (p === '/admin-service/cloud-recipe-slot/query') return reply(200, { rows: s.slots.length, items: s.slots });
     if (p === '/admin-service/cloud-recipe/create') {
@@ -237,6 +249,44 @@ test('Cloud: falsches Passwort, Konto ohne Rechte, abgelaufene Anmeldung', async
   await cloud.slots();
   assert.equal(sync.calls.filter((c) => c.startsWith('POST /security-service')).length, 3);
   assert.deepEqual(await new SyncCloud({ dataDir: os.tmpdir(), mahlkoenig: {} }, { fetchImpl: sync.fetch }).view(), { configured: false });
+});
+
+test('Cloud: normales Konto legt an, Plätze nur wenn lesbar, Platz-Fehler lässt das Rezept stehen', async () => {
+  const sync = fakeSync();
+  sync.home = true;
+  const cloud = new SyncCloud({ dataDir: os.tmpdir(), mahlkoenig: { email: 'ich@example.de', password: 'geheim', storeId: null } }, { fetchImpl: sync.fetch, store: memStore() });
+  let v = await cloud.view();
+  assert.deepEqual([v.storeId, v.deviceId, v.serial, v.slots], [null, 'dev-1', 'E64-1', null]);
+  assert.match((await cloud.probe()).detail, /Mahlkönig-App/);
+  let r = await cloud.send(BEAN, 'double');
+  assert.deepEqual([r.name, r.slot, r.slotError], ['Ikarus 2x', null, undefined]);
+  assert.equal(sync.recipes[500].status, 'PUBLISHED');
+  // Platz gewünscht, aber keiner lesbar: angelegt bleibt angelegt
+  r = await cloud.send(BEAN, 'double', { slot: 0 });
+  assert.equal(r.slot, null);
+  assert.match(r.slotError, /nicht lesbar/);
+  assert.equal(sync.recipes[501].status, 'PUBLISHED');
+  assert.equal(sync.recipes[500].status, 'OBSOLETE');
+
+  // Die Mühle lässt ihre eigenen Plätze lesen: belegt wird über put-many
+  sync.deviceSlots = [{ slot: 0, deviceId: 'dev-1', recipe: { cloudRecipeId: 9, name: 'Alt' } }];
+  v = await cloud.view();
+  assert.equal(v.slotMode, 'device');
+  assert.equal(v.slots[0].name, 'Alt');
+  assert.match((await cloud.probe()).detail, /Mühle E64-1: Plätze werden direkt belegt/);
+  r = await cloud.send(BEAN, 'double', { slot: 0 });
+  assert.equal(r.slot, 0);
+  assert.deepEqual(sync.putMany, [{ deviceId: 'dev-1', slot: 0, recipe: { cloudRecipeId: 502 } }]);
+  assert.ok(!sync.calls.some((c) => c.includes('cloud-recipe-slot/create')), 'keine Store-Plätze');
+
+  // Business-Konto, aber Platz anlegen verboten: Rezept bleibt, Hinweis auf die App
+  const biz = fakeSync();
+  biz.denySlotCreate = true;
+  const c2 = new SyncCloud({ dataDir: os.tmpdir(), mahlkoenig: { email: 'ich@example.de', password: 'geheim' } }, { fetchImpl: biz.fetch, store: memStore() });
+  r = await c2.send(BEAN, 'single', { slot: 3 });
+  assert.equal(r.slot, null);
+  assert.match(r.slotError, /Business-Konto.*Mahlkönig-App/);
+  assert.equal(biz.recipes[500].status, 'PUBLISHED');
 });
 
 // --- Über die API (Einstellungen, Senden aus dem Kaffeeregal) ----------------------------------------------------

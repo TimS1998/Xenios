@@ -376,11 +376,11 @@ export default {
   cloud: {
     card: 'Mahlkönig-Cloud (Rezepte)',
     hint: 'Rezepte aus dem Kaffeeregal direkt als Cloud-Rezept an die Mühle senden: anlegen, veröffentlichen und auf einen Platz legen. Xenios nutzt dafür dieselbe Schnittstelle wie das Web-Dashboard admin.sync.mahlkoenig.com. Sie ist nicht offiziell und kann sich ändern.',
-    account: 'Mit einem Business-Konto klappt es. Ob ein normales Konto aus der Mahlkönig-App reicht, zeigt der Test.',
+    account: 'Ein normales Konto aus der Mahlkönig-App legt Rezepte an; auf die Mühle kommen sie dann über die App (als Cloud-Rezept auswählen). Mit einem Business-Konto legt Xenios sie auch direkt auf einen Platz der Mühle.',
     email: 'E-Mail des Mahlkönig-Kontos',
     password: 'Passwort des Mahlkönig-Kontos',
     store: 'Store-Nummer',
-    storeAuto: 'automatisch (Store der E64 WS)',
+    storeAuto: 'optional, nur für Plätze (sonst automatisch)',
     stored: 'Das Passwort liegt verschlüsselt auf dem Server und geht nur an sync.mahlkoenig.com.',
   },
   gbs: {

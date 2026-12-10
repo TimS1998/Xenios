@@ -220,7 +220,8 @@ export default {
     loginFailed: 'Anmeldung bei Mahlkönig abgelehnt: E-Mail oder Passwort falsch',
     forbidden: 'Das Mahlkönig-Konto darf keine Cloud-Rezepte anlegen (HTTP {status}). Im Web-Dashboard admin.sync.mahlkoenig.com geht das nur mit einem Business-Konto.',
     failed: 'Mahlkönig-Cloud antwortet mit HTTP {status} ({what})',
-    noStore: 'Keine E64 WS im Mahlkönig-Konto gefunden – Store-Nummer eintragen',
+    noSlots: 'Die Plätze der Mühle sind mit diesem Mahlkönig-Konto nicht lesbar',
+    slotForbidden: 'Plätze an der Mühle belegen darf nur ein Business-Konto. Das Rezept ist angelegt: in der Mahlkönig-App als Cloud-Rezept auswählen.',
     noRecipeId: 'Mahlkönig-Cloud hat das Rezept nicht bestätigt',
     badSize: 'Größe: single oder double',
     badSlot: 'Platz: 1 bis 6 oder keiner',
@@ -232,6 +233,8 @@ export default {
     beanNotFound: 'Bohne nicht gefunden',
     works: 'Angemeldet',
     worksDetail: 'Store {store}{grinder}',
+    worksCreateOnly: 'Rezepte werden angelegt; auf die Mühle kommen sie über die Mahlkönig-App (Plätze nur mit Business-Konto und Store)',
+    worksDevice: 'Mühle {grinder}: Plätze werden direkt belegt',
     grinderSerial: ', Mühle {serial}',
   },
   // Sicherung einspielen (Einstellungen → Server)

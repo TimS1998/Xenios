@@ -176,7 +176,7 @@ Gefunden im Code des Web-Dashboards `https://admin.sync.mahlkoenig.com` (Angular
 
 **Adressen.** Basis `https://sync.mahlkoenig.com/api` (aus `config.json`; `config.base.json` nennt die Pfade). `sync.mahlkoenig.com` selbst hat keine Webseite (404).
 
-**Anmeldung.** `POST /security-service/auth/token` mit Benutzername und Passwort liefert `access_token`, `refresh_token`, `expires_in`. Erneuern: `GET /security-service/auth/refresh` mit `Authorization: Bearer <refresh_token>`. Alle anderen Aufrufe mit `Authorization: Bearer <access_token>`. Das Dashboard lässt nur Konten mit Admin-Rolle herein; die Rezeptseite zeigt es nur mit `ROLE_REC_THR_E` oder `ROLE_REC_THR_R`. Ein Konto aus der Heim-App hat diese Rollen vermutlich nicht und muss umgewandelt werden. Ob die Schnittstelle selbst dieselben Rollen prüft, ist nicht getestet.
+**Anmeldung.** `POST /security-service/auth/token` mit Benutzername und Passwort liefert `access_token`, `refresh_token`, `expires_in`. Erneuern: `GET /security-service/auth/refresh` mit `Authorization: Bearer <refresh_token>`. Alle anderen Aufrufe mit `Authorization: Bearer <access_token>`. Das Dashboard lässt nur Konten mit Admin-Rolle herein; die Rezeptseite zeigt es nur mit `ROLE_REC_THR_E` oder `ROLE_REC_THR_R`. Ein normales Konto aus der Mahlkönig-App kommt nicht ins Dashboard, darf aber laut Test vom 10.12.2026 Rezepte über `cloud-recipe/create` anlegen und veröffentlichen; die Plätze eines Stores belegen kann es nicht. In der App lässt sich das Konto zwischen „Company Account“ und normalem Konto umschalten.
 
 **Rezept (`/admin-service/cloud-recipe`).**
 
@@ -203,4 +203,17 @@ Die Plätze gelten für alle Mühlen des Stores (`/admin-service/device/query {s
 
 **Mühlenmodelle.** `POST /admin-service/grinder-model/find {orderBy:"name"}`: u. a. `E64WS` (6 Plätze, Waage, `dddMax` 400), `E65TGbS` (nur `Gbt`), `E65WGbS`.
 
-**Umsetzung in Xenios (`server/src/mahlkoenig.js`).** Mit einem Mahlkönig-Konto in den Einstellungen sendet der Server das Rezept einer Bohne aus dem Kaffeeregal je Größe: `create` (`mode: Gbw`, Name „Bohne 2x“/„Bohne 1x“, `bean` = Rösterei – Bohne, Werte aus Dosis, Zielgewicht, Zielzeit, Temperatur und Mahlgrad als Zahl in µm), dann `status=PUBLISHED`, mit gewähltem Platz den alten Platz freigeben und `cloud-recipe-slot/create`. Das zuvor für dieselbe Bohne und Größe gesendete Rezept wird `OBSOLETE` (gemerkt in `data/mahlkoenig.json`). Der Store kommt aus den Einstellungen oder aus `device/query` (erste E64 WS). Bei 401 meldet sich der Server einmal neu an; bleibt es bei 401/403, sagt die App, dass das Konto keine Rechte hat, und zeigt stattdessen die Werte zum Eintragen in der Mahlkönig-App. Ob ein normales Konto aus der Heim-App reicht, ist offen.
+**Wie ein Rezept auf die Mühle kommt.** Die Mühle holt ihre Plätze selbst aus der Cloud (`GET /api/device-service/cloud-recipe-slot/find`, angemeldet als Gerät, nicht als Nutzer). Lokal gibt es keinen Weg: Das Web-Interface und der WebSocket der Mühle (`wss://<Mühle>:9997`) lesen nur; Befehle wie `SetAgsaTargetDdValue` gibt es nur mit verändertem System. „Direkt an die Mühle“ heißt also: den Platz in der Cloud belegen.
+
+**Weitere Endpunkte aus anderen Projekten** (nicht im Dashboard-Code, Stand 10.12.2026):
+
+| Aufruf | Quelle | Stand |
+|---|---|---|
+| `POST /mobile-service/device/query`, `/mobile-service/grind-event/find`, `/mobile-service/profile/my-profile` | Endpunkte der Handy-App ([okaufmann/ha-mahlkoenig-cloud](https://github.com/okaufmann/ha-mahlkoenig-cloud), [MaxRink/e64ws-local](https://github.com/MaxRink/e64ws-local)) | gehen mit normalem Konto |
+| `POST /dashboard-service/shot-history/query {storeId, …}` | [tomereli/ha-mahlkoenig-sync](https://github.com/tomereli/ha-mahlkoenig-sync) | nur lesen, Store-Nummer von Hand |
+| `GET /admin-service/cloud-recipe-slot/find-device-slots?deviceId=`, `POST /admin-service/cloud-recipe-slot/put-many [{deviceId, slot, recipe:{cloudRecipeId}}]` | [ressl/mahlkoenig-e64-ws](https://github.com/ressl/mahlkoenig-e64-ws) | Plätze je Mühle statt je Store; dort nur gegen Attrappen getestet |
+| `GET /device-service/cloud-recipe-slot/find`, `POST /device-service/recipe-preset/update` | MaxRink/e64ws-local (Nachbau der Cloud) | Aufrufe der Mühle selbst, mit Geräte-Zertifikat |
+
+Mit welchem Aufruf die Handy-App ein Cloud-Rezept bei einem normalen Konto auf die Mühle legt, ist nirgends dokumentiert.
+
+**Umsetzung in Xenios (`server/src/mahlkoenig.js`).** Mit einem Mahlkönig-Konto in den Einstellungen sendet der Server das Rezept einer Bohne aus dem Kaffeeregal je Größe: `create` (`mode: Gbw`, Name „Bohne 2x“/„Bohne 1x“, `bean` = Rösterei – Bohne, Werte aus Dosis, Zielgewicht, Zielzeit, Temperatur und Mahlgrad als Zahl in µm), dann `status=PUBLISHED`. Das zuvor für dieselbe Bohne und Größe gesendete Rezept wird `OBSOLETE` (gemerkt in `data/mahlkoenig.json`). Die Mühle sucht Xenios in `admin-service/device/query`, sonst in `mobile-service/device/query`; der Store kommt aus den Einstellungen oder von der Mühle und ist optional. Plätze: erst die des Stores (`cloud-recipe-slot/query`, belegen mit Freigeben und `create`), sonst die der Mühle (`find-device-slots`, belegen mit `put-many`). Sind keine lesbar, legt Xenios nur an, und die App zeigt, dass man das Rezept in der Mahlkönig-App als Cloud-Rezept auswählt. Scheitert nur das Belegen des Platzes, bleibt das Rezept angelegt und die App zeigt den Grund. Aufrufe, die das Konto nicht darf (401/403/404/405), stehen mit Pfad im Server-Log (`mahlkoenig`). Bei 401 meldet sich der Server einmal neu an.

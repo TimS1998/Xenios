@@ -194,6 +194,8 @@ export default {
       missing: 'Fehlt im Rezept: {fields}',
       field: { grindWeightG: 'Dosis', brewWeightG: 'Zielgewicht', brewTimeS: 'Zielzeit', coarseness: 'Mahlgrad als Zahl in µm' },
       account: 'Mahlkönig-Konto · Store {store}',
+      accountNoStore: 'Mahlkönig-Konto',
+      createOnly: 'Xenios legt die Rezepte als Cloud-Rezept an. Plätze der Mühle sind mit diesem Konto nicht lesbar: in der Mahlkönig-App das Rezept als Cloud-Rezept auswählen und auf die Mühle legen.',
       slot: 'Platz an der Mühle',
       slotNone: 'Nur anlegen (in der Mahlkönig-App wählen)',
       slotEmpty: 'Platz {n} · frei',

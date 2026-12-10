@@ -1,5 +1,6 @@
-// Mahlkönig-Sync-Cloud: Rezepte aus dem Kaffeeregal als Cloud-Rezepte anlegen, veröffentlichen und auf einen Platz der
-// Mühle legen, wie im Web-Dashboard admin.sync.mahlkoenig.com. Die Schnittstelle ist nicht offiziell (aus dem Code des
+// Mahlkönig-Sync-Cloud: Rezepte aus dem Kaffeeregal als Cloud-Rezepte anlegen, veröffentlichen und (wenn das Konto die
+// Plätze des Stores sieht) auf einen Platz der Mühle legen, wie im Web-Dashboard admin.sync.mahlkoenig.com. Ein normales
+// Konto darf anlegen, aber keine Plätze belegen: das Rezept kommt dann über die Mahlkönig-App auf die Mühle. Die Schnittstelle ist nicht offiziell (aus dem Code des
 // Dashboards gelesen, docs/API-Muehle-E64WS.md Abschnitt 7) und kann sich ohne Ankündigung ändern. Xenios ruft sie nur
 // auf, wenn jemand ein Rezept sendet oder das Konto testet.
 import path from 'node:path';
@@ -91,28 +92,64 @@ export class SyncCloud {
       r = await this._send(method, apiPath, { body, query, token: this._token.access });
     }
     const what = apiPath.split('/').slice(-2).join('/');
-    if (r.status === 401 || r.status === 403) throw httpError(403, t('server.cloud.forbidden', { status: r.status }));
-    if (r.status < 200 || r.status >= 300) throw httpError(502, t('server.cloud.failed', { status: r.status, what }));
+    const fail = (status, text) => Object.assign(httpError(status, text), { upstream: r.status });
+    if (r.status === 401 || r.status === 403) throw fail(403, t('server.cloud.forbidden', { status: r.status }));
+    if (r.status < 200 || r.status >= 300) throw fail(502, t('server.cloud.failed', { status: r.status, what }));
     return r.data;
   }
 
-  // Store der Mühle: eingetragene Nummer, sonst der Store der ersten E64 WS im Konto
+  // Aufruf, den dieses Konto vielleicht nicht darf oder den es nicht gibt: dann null statt Fehler
+  async _optional(method, apiPath, opts) {
+    try {
+      return await this._api(method, apiPath, opts);
+    } catch (e) {
+      if ([401, 403, 404, 405].includes(e.upstream)) {
+        log.info(`${apiPath}: HTTP ${e.upstream} – für dieses Konto nicht verfügbar`);
+        return null;
+      }
+      throw e;
+    }
+  }
+
+  // Mühle im Konto: Geräteliste des Dashboards (Business-Konto), sonst die der Mahlkönig-App (normales Konto). Store =
+  // eingetragene Nummer, sonst der Store der Mühle; ohne Store und ohne Mühle bleibt nur das Anlegen
   async where() {
     if (this._where) return this._where;
     const fixed = Number(this.account.storeId) || null;
-    const devices = (await this._api('POST', '/admin-service/device/query', { body: { ...(fixed ? { storeId: fixed } : {}), pageSize: 50, firstResult: 0 } }))?.items || [];
-    const grinder = devices.find((d) => [d.model, d.type, d.subType].includes(MODEL)) || null;
-    const storeId = fixed ?? grinder?.storeId ?? null;
-    if (!storeId) throw httpError(409, t('server.cloud.noStore'));
+    const find = async (apiPath, body) => ((await this._optional('POST', apiPath, { body }))?.items || [])
+      .find((d) => [d.model, d.type, d.subType].includes(MODEL)) || null;
+    const paging = { pageSize: 50, firstResult: 0, pager: { firstResult: 0, pageSize: 50 } };
+    const grinder = await find('/admin-service/device/query', { ...(fixed ? { storeId: fixed } : {}), ...paging })
+      ?? await find('/mobile-service/device/query', paging);
     const name = grinder?.store?.info?.name ?? grinder?.store?.name ?? null;
-    this._where = { storeId, storeName: typeof name === 'string' ? name : null, serial: grinder?.serial ?? null };
+    this._where = {
+      storeId: fixed ?? grinder?.storeId ?? null,
+      storeName: typeof name === 'string' ? name : null,
+      serial: grinder?.serial ?? null,
+      deviceId: grinder?.deviceId ?? null,
+    };
     return this._where;
   }
 
-  // Plätze 1–6 der Mühle (slot 0–5) mit dem dort liegenden Cloud-Rezept
+  // Plätze 1–6 der Mühle (slot 0–5) mit dem dort liegenden Cloud-Rezept. Erst die Plätze des Stores (wie im
+  // Dashboard), sonst die der Mühle selbst (find-device-slots, im Dashboard-Code nicht zu sehen, nur lesend geprüft);
+  // null = keine lesbar, dann nur anlegen. Die Mühle holt ihre Plätze selbst aus der Cloud.
   async slots() {
-    const { storeId } = await this.where();
-    const items = (await this._api('POST', '/admin-service/cloud-recipe-slot/query', { body: { model: MODEL, storeId, pageSize: SLOTS, firstResult: 0 } }))?.items || [];
+    const { storeId, deviceId } = await this.where();
+    let items = null;
+    this._slotMode = null;
+    if (storeId) {
+      items = (await this._optional('POST', '/admin-service/cloud-recipe-slot/query', { body: { model: MODEL, storeId, pageSize: SLOTS, firstResult: 0 } }))?.items ?? null;
+      if (items) this._slotMode = 'store';
+    }
+    if (!items && deviceId) {
+      const list = await this._optional('GET', '/admin-service/cloud-recipe-slot/find-device-slots', { query: { deviceId } });
+      if (Array.isArray(list)) {
+        items = list;
+        this._slotMode = 'device';
+      }
+    }
+    if (!items) return null;
     return Array.from({ length: SLOTS }, (_, slot) => {
       const it = items.find((x) => Number(x.slot) === slot);
       return { slot, slotId: it?.slotId ?? null, name: it?.recipe?.name?.trim() || null, cloudRecipeId: it?.recipe?.cloudRecipeId ?? null };
@@ -121,17 +158,36 @@ export class SyncCloud {
 
   async view() {
     if (!this.configured()) return { configured: false };
-    return { configured: true, ...(await this.where()), slots: await this.slots(), sent: this.store.data.sent };
+    const slots = await this.slots();
+    return { configured: true, ...(await this.where()), slots, slotMode: this._slotMode, sent: this.store.data.sent };
   }
 
-  // Konto testen (Einstellungen): anmelden und die Mühle finden
+  // Konto testen (Einstellungen): anmelden, Mühle und Plätze suchen
   async probe() {
     const w = await this.where();
-    return { ok: true, name: t('server.cloud.works'), detail: t('server.cloud.worksDetail', { store: w.storeName || w.storeId, grinder: w.serial ? t('server.cloud.grinderSerial', { serial: w.serial }) : '' }) };
+    const slots = await this.slots();
+    const grinder = w.serial ? t('server.cloud.grinderSerial', { serial: w.serial }) : '';
+    if (!slots) return { ok: true, name: t('server.cloud.works'), detail: t('server.cloud.worksCreateOnly') };
+    if (this._slotMode === 'device') return { ok: true, name: t('server.cloud.works'), detail: t('server.cloud.worksDevice', { grinder: w.serial || w.deviceId }) };
+    return { ok: true, name: t('server.cloud.works'), detail: t('server.cloud.worksDetail', { store: w.storeName || w.storeId, grinder }) };
+  }
+
+  // Rezept id auf Platz slot legen: im Store den belegten Platz erst freigeben, an der Mühle selbst ersetzen
+  async _place(id, slot) {
+    const { storeId, deviceId } = await this.where();
+    const list = await this.slots();
+    if (!list) throw httpError(409, t('server.cloud.noSlots'));
+    if (this._slotMode === 'device') {
+      await this._api('POST', '/admin-service/cloud-recipe-slot/put-many', { body: [{ deviceId, slot, recipe: { cloudRecipeId: id }, ...(storeId ? { storeId } : {}) }] });
+      return;
+    }
+    if (list[slot].slotId !== null) await this._api('DELETE', '/admin-service/cloud-recipe-slot/', { query: { key: list[slot].slotId } });
+    await this._api('POST', '/admin-service/cloud-recipe-slot/create', { body: { slot, storeId, recipe: { cloudRecipeId: id } } });
   }
 
   // Rezept einer Bohne für eine Größe senden: anlegen, veröffentlichen (danach unveränderlich), optional auf Platz
-  // slot (0–5) legen. Das zuletzt für diese Bohne und Größe gesendete Rezept wird als veraltet markiert.
+  // slot (0–5) legen. Das zuletzt für diese Bohne und Größe gesendete Rezept wird als veraltet markiert. Klappt nur der
+  // Platz nicht, bleibt das Rezept angelegt: Antwort mit slot null und slotError.
   async send(bean, size, { slot = null } = {}) {
     if (!['single', 'double'].includes(size)) throw httpError(400, t('server.cloud.badSize'));
     if (slot !== null && !(Number.isInteger(slot) && slot >= 0 && slot < SLOTS)) throw httpError(400, t('server.cloud.badSlot'));
@@ -158,11 +214,16 @@ export class SyncCloud {
     const id = created?.cloudRecipeId;
     if (!id) throw httpError(502, t('server.cloud.noRecipeId'));
     await this._api('POST', '/admin-service/cloud-recipe/status', { body: {}, query: { recipeId: id, status: 'PUBLISHED' } });
+    let placed = null;
+    let slotError = null;
     if (slot !== null) {
-      const { storeId } = await this.where();
-      const cur = (await this.slots())[slot];
-      if (cur.slotId !== null) await this._api('DELETE', '/admin-service/cloud-recipe-slot/', { query: { key: cur.slotId } });
-      await this._api('POST', '/admin-service/cloud-recipe-slot/create', { body: { slot, storeId, recipe: { cloudRecipeId: id } } });
+      try {
+        await this._place(id, slot);
+        placed = slot;
+      } catch (e) {
+        slotError = e.status === 403 ? t('server.cloud.slotForbidden') : e.message;
+        log.warn(`Cloud-Rezept „${name}“ angelegt, Platz ${slot + 1} nicht belegt: ${e.message}`);
+      }
     }
     const key = `${bean.name}\n${size}`;
     const old = this.store.data.sent[key]?.cloudRecipeId;
@@ -170,11 +231,11 @@ export class SyncCloud {
       await this._api('POST', '/admin-service/cloud-recipe/status', { body: {}, query: { recipeId: old, status: 'OBSOLETE' } })
         .catch((e) => log.warn(`Altes Cloud-Rezept ${old} nicht als veraltet markiert: ${e.message}`));
     }
-    const sent = { cloudRecipeId: id, name, slot, at: new Date().toISOString() };
+    const sent = { cloudRecipeId: id, name, slot: placed, at: new Date().toISOString() };
     this.store.data.sent[key] = sent;
     this.store.save();
-    log.info(`Cloud-Rezept „${name}“ (${id}) veröffentlicht${slot !== null ? `, Platz ${slot + 1}` : ''}`);
-    return { size, ...sent };
+    log.info(`Cloud-Rezept „${name}“ (${id}) veröffentlicht${placed !== null ? `, Platz ${placed + 1}` : ''}`);
+    return { size, ...sent, ...(slotError ? { slotError } : {}) };
   }
 }
 
@@ -190,6 +251,7 @@ export function cloudRoutes(route, { cloud, machine }) {
     if (new Set(slots).size !== slots.length) throw httpError(400, t('server.cloud.sameSlot'));
     const sent = [];
     for (const [size, slot] of sizes) sent.push(await cloud.send(bean, size, { slot: slot === null || slot === undefined ? null : Number(slot) }));
-    return { sent, slots: await cloud.slots() };
+    // Plätze neu lesen; scheitert das, sind die Rezepte trotzdem angelegt
+    return { sent, slots: await cloud.slots().catch(() => null) };
   });
 }

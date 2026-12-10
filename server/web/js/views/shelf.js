@@ -254,7 +254,9 @@ export function shelfView(root) {
       : grinderGuide(sizes, { error, setup: !direct, close }), cloud?.configured ? '' : edit);
   }
 
+  // Konto ohne lesbare Plätze (normales Mahlkönig-Konto, kein Store): nur anlegen, auf die Mühle über die Mahlkönig-App
   function cloudSend(b, sizes, cloud, edit) {
+    const slotsOk = Array.isArray(cloud.slots);
     const err = h('p', { class: 'error', role: 'alert' });
     const result = h('div', { class: 'stack' });
     const send = h('button', { type: 'button', class: 'btn filled wide' }, icon('upload', 's18'), t('shots.beans.grinder.send'));
@@ -264,10 +266,10 @@ export function shelfView(root) {
       const pick = { v, on: ready };
       const sel = h('select', { class: 'text', disabled: !ready, 'aria-label': `${t('shots.beans.grinder.slot')} ${sizeLabel(v.size)}` });
       // Plätze mit dem, was dort liegt; nach dem Senden mit dem neuen Stand, die Auswahl bleibt
-      pick.fill = (slots, value) => sel.replaceChildren(h('option', { value: '' }, t('shots.beans.grinder.slotNone')),
+      pick.fill = (slots, value) => slots && sel.replaceChildren(h('option', { value: '' }, t('shots.beans.grinder.slotNone')),
         ...slots.map((x) => h('option', { value: String(x.slot), selected: value === x.slot },
           x.name ? t('shots.beans.grinder.slotTaken', { n: x.slot + 1, name: x.name }) : t('shots.beans.grinder.slotEmpty', { n: x.slot + 1 }))));
-      pick.slot = () => (sel.value === '' ? null : Number(sel.value));
+      pick.slot = () => (!slotsOk || sel.value === '' ? null : Number(sel.value));
       pick.fill(cloud.slots, last?.slot ?? null);
       pick.block = h('div', { class: 'bean-block' },
         h('div', { class: 'row toggle-row' },
@@ -275,7 +277,7 @@ export function shelfView(root) {
             last ? h('div', { class: 'small muted' }, t('shots.beans.grinder.lastSent', { name: last.name, when: ago(last.at) })) : null),
           ready ? switchEl({ checked: true, label: sizeLabel(v.size), onChange: (on) => { pick.on = on; sel.disabled = !on; paintSend(); } }) : null),
         grinderValues(v),
-        ready ? h('label', { class: 'field' }, h('span', {}, t('shots.beans.grinder.slot')), sel) : missingNote(v));
+        !ready ? missingNote(v) : slotsOk ? h('label', { class: 'field' }, h('span', {}, t('shots.beans.grinder.slot')), sel) : null);
       return pick;
     });
     const paintSend = () => { send.disabled = !picks.some((p) => p.on); };
@@ -289,6 +291,7 @@ export function shelfView(root) {
         result.replaceChildren(
           ...r.sent.map((x) => h('div', { class: 'row' }, icon('check', 's18'),
             h('span', {}, x.slot !== null ? t('shots.beans.grinder.sentSlot', { name: x.name, n: x.slot + 1 }) : t('shots.beans.grinder.sentOnly', { name: x.name })))),
+          ...r.sent.filter((x) => x.slotError).map((x) => h('div', { class: 'bean-warn small' }, h('div', {}, icon('warn', 's16'), x.slotError))),
           h('p', { class: 'small muted' }, t('shots.beans.grinder.appHint')));
         for (const p of picks) p.fill(r.slots, p.slot());
         snackbar(t('shots.beans.grinder.done'));
@@ -299,8 +302,9 @@ export function shelfView(root) {
       }
     };
     return h('div', { class: 'stack' },
-      h('p', { class: 'small muted' }, t('shots.beans.grinder.account', { store: cloud.storeName || cloud.storeId })),
+      h('p', { class: 'small muted' }, cloud.storeId ? t('shots.beans.grinder.account', { store: cloud.storeName || cloud.storeId }) : t('shots.beans.grinder.accountNoStore')),
       ...picks.map((p) => p.block),
+      slotsOk ? null : h('p', { class: 'small muted' }, t('shots.beans.grinder.createOnly')),
       h('p', { class: 'small muted' }, t('shots.beans.grinder.publishHint')),
       err, send, result, edit);
   }
