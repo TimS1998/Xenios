@@ -6,7 +6,7 @@ export default {
     control: { title: 'Schalter', note: 'Ein, Eco, Aus und Dampf direkt bedienen' },
     status: { title: 'Status' },
     gauges: { title: 'Instrumente', note: 'Druck, Brühgruppe, Brühkessel, Dampf' },
-    live: { title: 'Verlauf', note: '10 Minuten sichtbar, zurückblättern durch Wischen' },
+    live: { title: 'Verlauf', note: '10 Minuten sichtbar, zurückblättern durch Wischen, Werte durch Zeigen oder Antippen' },
     lastShot: { title: 'Letzter Bezug' },
     week: { title: 'Bezüge pro Tag' },
     shotTimes: { title: 'Bezugszeiten' },

@@ -6,10 +6,10 @@ import { store, subscribe, api, directMode } from './api.js';
 import { t } from '../shared/i18n.js';
 
 export const SERIES = [
-  { key: 'bg', get label() { return t('home.live.series.bg'); }, axis: 'temp', cls: 'bg' },
-  { key: 'bb', get label() { return t('home.live.series.bb'); }, axis: 'temp', cls: 'bb' },
-  { key: 'pu', get label() { return t('home.live.series.pu'); }, axis: 'bar', cls: 'pu' },
-  { key: 'sb', get label() { return t('home.live.series.sb'); }, axis: 'bar', cls: 'sb' },
+  { key: 'bg', get label() { return t('home.live.series.bg'); }, unit: '°C', digits: 1, axis: 'temp', cls: 'bg' },
+  { key: 'bb', get label() { return t('home.live.series.bb'); }, unit: '°C', digits: 1, axis: 'temp', cls: 'bb' },
+  { key: 'pu', get label() { return t('home.live.series.pu'); }, unit: 'bar', digits: 1, axis: 'bar', cls: 'pu' },
+  { key: 'sb', get label() { return t('home.live.series.sb'); }, unit: 'bar', digits: 2, axis: 'bar', cls: 'sb' },
 ];
 
 // Sichtbarer Ausschnitt der Kachel; ältere eigene Werte werden auf den Takt des Servers ausgedünnt

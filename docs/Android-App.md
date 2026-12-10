@@ -21,7 +21,7 @@ Native App (Kotlin, ohne Fremd-Bibliotheken, ab Android 7.1, siehe [Ältere Ger�
 | **Espressomaschine groß** | 4×3 | Status (Brühgruppe, Dampf, nächstes geplantes Einschalten), Plaketten Tank, Dampf, Waage verbunden (alte Xenia), Bezüge heute; Ein/Eco/Aus, Dampfkessel, „Ohne Dampf einschalten“. |
 | **Schalter** | 4×2 | Wie die Kachel „Schalter“: Ein/Eco/Aus, Dampfkessel, „Ohne Dampf einschalten“, Zustand oben rechts. |
 | **Instrumente** | 4×2 (2×2 bei schmalem Widget) | Druck, Brühgruppe, Brühkessel, Dampfkessel mit Zielen – Manometer (Xenia) oder flache Anzeigen (Material). |
-| **Verlauf (10 min)** | 4×2 | Temperaturen und Drücke der letzten 10 Minuten. |
+| **Verlauf (10 min)** | 4×2 | Temperaturen und Drücke der letzten 10 Minuten. Zeigen mit der Maus oder Antippen zeigt Uhrzeit (mit Sekunden) und alle Werte an dieser Stelle; Halten und Ziehen oder Ziehen an der Linie verschiebt sie, Tippen daneben blendet sie aus. |
 | **Letzter Bezug** | 2×2 | Bezugszeit, Ausbeute, Verhältnis und Kurve. |
 | **Bezüge** | 4×2 | Letzter Bezug und Bezüge pro Tag. |
 | **Bezüge groß** | 4×3 | Letzter Bezug, Bezüge pro Tag und Bezugszeiten. |

@@ -4,7 +4,7 @@
 import { h, icon, fmt, fmtInt, ago, sheet, switchEl, snackbar, promptNumber } from '../ui.js';
 import { api, store, subscribe, hasGrinder, machineOn, scriptActive, isClassic, directMode } from '../api.js';
 import { isHidden, noSteamOn, setNoSteamOn, powerOnBody, onPrefs } from '../prefs.js';
-import { createGauge, ring, shotChart, barChart, targetBar, liveChart } from '../gauge.js';
+import { createGauge, ring, shotChart, barChart, targetBar, liveChart, liveCursor } from '../gauge.js';
 import { navigate, setTopActions, setTopbarAuto, localStorageGet, localStorageSet } from '../app.js';
 import { liveHistory, SERIES, WINDOW_MS, onHistory } from '../live.js';
 import { standby } from '../standby.js';
@@ -1020,6 +1020,7 @@ function liveTile({ wide, h: rows, relayout }) {
   const scroller = h('div', { class: 'live-scroll', tabindex: '0', 'aria-label': t('home.live.scroll') }, spacer);
   const box = h('div', { class: 'chart-fit' }, scroller); // füllt die Kachel; Höhe kommt aus der gewählten Zellenzahl
   let svg = null;
+  let drawn = null; // Maße und Ausschnitt der letzten Zeichnung (für die Werte unter dem Zeiger)
   let end = null; // Ende des Ausschnitts (ms); null = jetzt
   let laid = null; // Lage beim letzten Zeichnen (left, px)
   let userAt = 0; // letzte Scrollbewegung: solange nicht dazwischen springen
@@ -1054,10 +1055,12 @@ function liveTile({ wide, h: rows, relayout }) {
     // es die Fläche füllt, ohne die Beschriftung zu verkleinern
     const bw = box.clientWidth, bh = box.clientHeight;
     const size = bw > 50 && bh > 30 ? { width: Math.round(bw * 0.6), height: Math.round(bh * 0.6) } : { width: wide ? 640 : 320, height: (wide ? 200 : 150) + extraH(rows) };
-    const next = liveChart(liveHistory, SERIES, { ...size, spanMs: WINDOW_MS, end: end ?? Date.now(), live: end === null });
+    drawn = { ...size, spanMs: WINDOW_MS, end: end ?? Date.now(), live: end === null };
+    const next = liveChart(liveHistory, SERIES, drawn);
     if (svg) svg.replaceWith(next); else box.prepend(next);
     svg = next;
     nowBtn.hidden = end === null;
+    if (cur) showCursor(); // Markierung gehört ins neue Diagramm, die Werte darunter haben sich verschoben
   }
   scroller.addEventListener('scroll', () => {
     userAt = Date.now();
@@ -1085,6 +1088,91 @@ function liveTile({ wide, h: rows, relayout }) {
     scroller.addEventListener('pointerup', stop);
     scroller.addEventListener('pointercancel', stop);
   });
+  // Werte zu einem Zeitpunkt: senkrechte Linie mit Punkten und ein Feld mit Uhrzeit (mit Sekunden) und dem Wert jeder
+  // Linie. Maus: folgt dem Zeiger, verschwindet beim Verlassen. Touch: Antippen zeigt die Werte und hält sie an diesem
+  // Zeitpunkt fest (Wischen blättert weiterhin); an der Linie oder nach kurzem Halten zieht der Finger sie mit, Tippen
+  // außerhalb des Diagramms blendet sie aus.
+  const tip = h('div', { class: 'live-tip', hidden: true, 'data-noanim': '' }); // folgt dem Zeiger sofort, ohne Ein- und Ausklappen
+  box.append(tip);
+  let cur = null; // Zeiger: { x, y } in px im Diagramm, touch; nach dem Antippen at = festgehaltener Zeitpunkt (ms)
+  let shown = null; // gezeigte Stelle: { t, px }
+  let mark = null;
+  let cursorFrame = 0;
+  const local = (e) => {
+    const r = box.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  function showCursor() {
+    mark?.remove();
+    mark = null;
+    const bw = box.clientWidth, bh = box.clientHeight;
+    const k = drawn && bw ? drawn.width / bw : 0; // Einheiten der viewBox je px
+    const c = cur && svg && k ? liveCursor(liveHistory, SERIES, drawn, cur.at != null ? { at: cur.at } : { vx: cur.x * k }) : null;
+    shown = c && { t: c.t, px: c.x / k };
+    tip.hidden = !c;
+    if (!c) return;
+    mark = c.mark;
+    svg.append(mark);
+    tip.replaceChildren(h('div', { class: 'tip-time' }, c.time),
+      ...c.rows.map((r) => h('div', { class: 'tip-row' }, h('span', { class: `sw ${r.series.cls}` }), h('span', { class: 'tip-k' }, r.series.label),
+        h('span', { class: 'tip-v' }, r.v === null ? '–' : `${fmt(r.v, r.series.digits)} ${r.series.unit}`))));
+    // neben die Linie (bei Touch weiter weg, sonst liegt der Finger darauf), am rechten Rand auf die linke Seite;
+    // bleibt immer ganz im Diagramm
+    const gap = cur.touch ? 28 : 14;
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    const left = shown.px + gap + tw <= bw - 2 ? shown.px + gap : shown.px - gap - tw;
+    tip.style.left = `${clamp(left, 2, bw - tw - 2)}px`;
+    tip.style.top = `${clamp(cur.y - th / 2, 2, bh - th - 2)}px`;
+  }
+  const queueCursor = () => { if (!cursorFrame) cursorFrame = requestAnimationFrame(() => { cursorFrame = 0; showCursor(); }); };
+  const outside = (e) => { if (!box.contains(e.target)) hideCursor(); };
+  function hideCursor() {
+    cur = null;
+    showCursor();
+    document.removeEventListener('pointerdown', outside, true);
+  }
+  // Touch: laufende Berührung (Start, letzte Lage, Zeitgeber fürs Halten); scrub: die Linie folgt dem Finger, Wischen
+  // blättert dann nicht (touchmove wird abgefangen, bevor das Scrollen beginnt)
+  let press = null;
+  let scrub = false;
+  const follow = (p) => {
+    cur = { ...p, touch: true };
+    queueCursor();
+    document.addEventListener('pointerdown', outside, true);
+  };
+  scroller.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' || !e.isPrimary) return;
+    const p = local(e);
+    press = { start: p, last: p, timer: 0 };
+    if (shown && Math.abs(shown.px - p.x) < 24) { scrub = true; follow(p); return; }
+    press.timer = setTimeout(() => { if (press) { scrub = true; follow(press.last); } }, 300);
+  });
+  scroller.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'touch') { cur = { ...local(e), touch: false }; queueCursor(); return; }
+    if (!press || !e.isPrimary) return;
+    press.last = local(e);
+    if (scrub) follow(press.last);
+    else if (Math.hypot(press.last.x - press.start.x, press.last.y - press.start.y) > 10) clearTimeout(press.timer); // wischt
+  });
+  scroller.addEventListener('touchmove', (e) => { if (scrub) e.preventDefault(); }, { passive: false });
+  scroller.addEventListener('contextmenu', (e) => { if (press) e.preventDefault(); }); // langes Halten: kein Menü
+  const release = (e) => {
+    if (e.pointerType !== 'touch' || !press || !e.isPrimary) return;
+    clearTimeout(press.timer);
+    const p = local(e);
+    if (e.type === 'pointerup' && !scrub && Math.hypot(p.x - press.start.x, p.y - press.start.y) <= 10) {
+      follow(p); // angetippt
+      showCursor();
+      if (!shown) hideCursor(); // dort ist nichts aufgezeichnet
+    }
+    if (cur?.touch && shown) cur = { at: shown.t, y: cur.y, touch: true }; // an diesem Zeitpunkt festhalten
+    press = null;
+    scrub = false;
+  };
+  scroller.addEventListener('pointerup', release);
+  scroller.addEventListener('pointercancel', release);
+  scroller.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') hideCursor(); });
   const legend = h('div', { class: 'legend muted small' }, SERIES.map((s) => [h('span', { class: `sw ${s.cls}` }), s.label]));
   const values = h('dl', { class: 'kv live-values', hidden: true, 'data-noanim': '' }); // eigene Animation (siehe unten)
   const toggle = h('button', { class: 'tab-mini', type: 'button', 'aria-expanded': 'false', onclick: (e) => {

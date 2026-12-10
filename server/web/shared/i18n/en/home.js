@@ -6,7 +6,7 @@ export default {
     control: { title: 'Controls', note: 'Operate On, Eco, Off and steam directly' },
     status: { title: 'Status' },
     gauges: { title: 'Gauges', note: 'Pressure, group head, brew boiler, steam' },
-    live: { title: 'History', note: '10 minutes visible, swipe to scroll back' },
+    live: { title: 'History', note: '10 minutes visible, swipe to scroll back, point or tap for values' },
     lastShot: { title: 'Last shot' },
     week: { title: 'Shots per day' },
     shotTimes: { title: 'Shot times' },

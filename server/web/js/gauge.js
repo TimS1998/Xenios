@@ -1,5 +1,5 @@
 // Analoges Rundinstrument (SVG) wie in der Xenia-App: Skala, rote Zone, Nadel, Wert in der Mitte.
-import { h, fmt } from './ui.js';
+import { h, fmt, withZone } from './ui.js';
 import { taredCurve, weightLine, smoothCurve } from '../shared/shot-analysis.js';
 import { smoothWeight, smoothPressure } from './prefs.js';
 import { t, locale } from '../shared/i18n.js';
@@ -255,22 +255,12 @@ export function targetBar(value, target, { max = null, width = 300, height = 26,
 }
 
 // Live-Diagramm wie auf der Seite „General“ der Original-Oberfläche: mehrere Sensoren über die Zeit.
-// samples: [{t, ...werte}] nach t sortiert, series: [{key, label, unit, axis: 'temp'|'bar', cls}]
+// samples: [{t, ...werte}] nach t sortiert, series: [{key, label, unit, digits, axis: 'temp'|'bar', cls}]
 // Zeigt spanMs bis end; live: Zeitachse relativ („-5 min“), sonst Uhrzeiten. Lücken über einer Minute (Maschine
 // offline, Server aus) bleiben offen statt überbrückt.
 const GAP_MS = 60e3;
-const clock = (ms) => new Date(ms).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
-// Index des ersten Werts, für den before() nicht mehr gilt (binäre Suche, Werte nach t sortiert)
-function seek(samples, before) {
-  let lo = 0;
-  let hi = samples.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (before(samples[mid])) lo = mid + 1; else hi = mid;
-  }
-  return lo;
-}
-export function liveChart(samples, series, { width = 320, height = 150, spanMs = 5 * 60e3, end = Date.now(), live = true } = {}) {
+// Lage von Zeit und Werten im Live-Diagramm (gemeinsam für liveChart und liveCursor)
+function liveFrame({ width = 320, height = 150, spanMs = 5 * 60e3, end = Date.now() } = {}) {
   const start = end - spanMs;
   const pad = { l: 28, r: 24, t: 20, b: 16 }; // oben Platz für die Einheiten über der Skala
   const iw = width - pad.l - pad.r;
@@ -281,6 +271,22 @@ export function liveChart(samples, series, { width = 320, height = 150, spanMs =
     const [lo, hi] = axes[axis];
     return pad.t + ih - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * ih;
   };
+  return { width, height, spanMs, start, end, pad, iw, ih, x, y };
+}
+// Uhrzeit in der Zeitzone der Anzeige (wie überall in der App), auf Wunsch mit Sekunden
+const clock = (ms, seconds = false) => new Date(ms).toLocaleTimeString(locale(), withZone({ hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) }));
+// Index des ersten Werts, für den before() nicht mehr gilt (binäre Suche, Werte nach t sortiert)
+function seek(samples, before) {
+  let lo = 0;
+  let hi = samples.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (before(samples[mid])) lo = mid + 1; else hi = mid;
+  }
+  return lo;
+}
+export function liveChart(samples, series, { live = true, ...opts } = {}) {
+  const { width, height, spanMs, start, end, pad, iw, ih, x, y } = liveFrame(opts);
   const grid = [];
   // Weniger Rasterlinien bzw. Beschriftungen, wenn das Diagramm flach oder schmal ist (sonst überlappen sie)
   const rowsY = ih >= 60 ? 4 : 2;
@@ -323,4 +329,28 @@ export function liveChart(samples, series, { width = 320, height = 150, spanMs =
   return h('svg', { class: 'live-chart', viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': t('home.charts.live', { series: series.map((s) => s.label).join(', ') }) },
     h('text', { x: 2, y: 10, class: 'lbl' }, '°C'), h('text', { x: width - 2, y: 10, class: 'lbl', 'text-anchor': 'end' }, 'bar'),
     ...grid, ...lines);
+}
+
+// Werte an einer Stelle des Live-Diagramms (Zeigen mit der Maus, Antippen): der Messwert, der der Zeit at (ms) bzw.
+// der waagrechten Lage vx (Einheiten der viewBox) am nächsten liegt. opts wie beim Zeichnen von liveChart.
+// Liefert die Zeit des Messwerts (ms und als Uhrzeit mit Sekunden), seine Lage, die Werte je Linie (null, wenn sie
+// fehlen) und die Markierung (senkrechte Linie und Punkte) zum Anhängen an das Diagramm; null, wenn dort nichts
+// aufgezeichnet ist (Lücke, vor dem Anfang).
+export function liveCursor(samples, series, opts, { vx = null, at = null }) {
+  const f = liveFrame(opts);
+  const want = at ?? f.start + ((Math.min(f.pad.l + f.iw, Math.max(f.pad.l, vx)) - f.pad.l) / f.iw) * f.spanMs;
+  const i = seek(samples, (p) => p.t < want);
+  const p = [samples[i - 1], samples[i]]
+    .filter((s) => s && s.t >= f.start && s.t <= f.end && Math.abs(s.t - want) <= GAP_MS / 2)
+    .sort((a, b) => Math.abs(a.t - want) - Math.abs(b.t - want))[0];
+  if (!p) return null;
+  const x = f.x(p.t);
+  const rows = series.map((s) => {
+    const v = Number.isFinite(p[s.key]) ? p[s.key] : null;
+    return { series: s, v, y: v === null ? null : f.y(v, s.axis) };
+  });
+  const mark = h('g', { class: 'cursor' },
+    h('line', { x1: x, y1: f.pad.t, x2: x, y2: f.pad.t + f.ih }),
+    rows.filter((r) => r.v !== null).map((r) => h('circle', { cx: x, cy: r.y, r: 2.4, class: r.series.cls })));
+  return { t: p.t, time: clock(p.t, true), x, rows, mark };
 }
