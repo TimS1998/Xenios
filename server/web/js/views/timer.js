@@ -272,15 +272,19 @@ export function timerView(root) {
   const checkBtn = h('button', { class: 'btn tonal', onclick: async () => {
     checkBtn.disabled = true;
     try {
-      if (inApp) {
-        const next = Number(window.XeniaApp.checkAlarm());
-        // Android meldet den frühesten Wecker aller Apps; die Quelle zeigt, falls er nicht zur Uhr-App passt
-        const source = next > 0 ? String(window.XeniaApp.alarmSource?.() || '') : '';
-        snackbar(next > 0 ? (source ? t('home.timer.nextAlarmSource', { when: when(next), source }) : t('home.timer.nextAlarm', { when: when(next) })) : t('home.timer.noAlarm'));
-        await new Promise((r) => setTimeout(r, 1500));
+      const reported = inApp ? Number(window.XeniaApp.checkAlarm()) : 0;
+      if (inApp) await new Promise((r) => setTimeout(r, 1500)); // bis die Meldung beim Server ist
+      if (wakeDirty) {
+        snackbar(t('home.timer.unsavedKept'));
+        return;
       }
-      if (wakeDirty) snackbar(t('home.timer.unsavedKept'));
-      else await loadWake();
+      await loadWake();
+      if (!inApp) return;
+      // Die Uhr von Xiaomi meldet Vorstufen, der Server kennt die echte Weckerzeit dazu
+      const next = wake?.devices.find((d) => d.reported === reported)?.next ?? reported;
+      // Android meldet den frühesten Wecker aller Apps; die Quelle zeigt, falls er nicht zur Uhr-App passt
+      const source = next > 0 ? String(window.XeniaApp.alarmSource?.() || '') : '';
+      snackbar(next > 0 ? (source ? t('home.timer.nextAlarmSource', { when: when(next), source }) : t('home.timer.nextAlarm', { when: when(next) })) : t('home.timer.noAlarm'));
     } finally {
       checkBtn.disabled = false;
     }

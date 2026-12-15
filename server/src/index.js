@@ -295,7 +295,7 @@ export function createApp(cfg, hooks = {}) {
   route('PUT', '/api/wake', async ({ body }) => wake.setConfig(body.config, body.devices));
   route('POST', '/api/wake/alarm', async ({ body, session }) => {
     const next = body.next === null || body.next === undefined ? null : Number(body.next);
-    return { plan: wake.report(session.id.slice(0, 12), session.device || session.ua || t('server.wake.defaultDevice'), next) };
+    return { plan: wake.report(session.id.slice(0, 12), session.device || session.ua || t('server.wake.defaultDevice'), next, { source: body.source, maker: body.maker }) };
   });
   route('DELETE', '/api/wake/devices/:id', async ({ params }) => wake.removeDevice(params.id));
 

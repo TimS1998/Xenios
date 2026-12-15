@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
@@ -26,16 +27,25 @@ object AlarmReport {
         }
     }
 
-    /** Blockierend; nur senden, wenn sich der Wecker geändert hat oder die letzte Meldung älter als 6 h ist. */
+    /**
+     * Blockierend; nur senden, wenn sich der Wecker geändert hat oder die letzte Meldung älter als 6 h ist.
+     * Nacheinander (Synchronized), damit bei schnellen Änderungen nicht die ältere Meldung zuletzt ankommt.
+     */
+    @Synchronized
     fun sendIfChanged(context: Context, force: Boolean = false) {
         val prefs = Prefs(context)
         if (!prefs.configured || prefs.direct) return // Wecker-Automatik nur mit Server
-        val next = nextAlarm(context)
+        val info = context.getSystemService(AlarmManager::class.java)?.nextAlarmClock
+        val next = info?.triggerTime
         val value = next ?: 0L
         val now = System.currentTimeMillis()
         if (!force && value == prefs.lastAlarmSent && now - prefs.lastAlarmReportAt < 6 * 3600_000L) return
         try {
-            Api.request(context, "POST", "/api/wake/alarm", JSONObject().put("next", next ?: JSONObject.NULL))
+            // Quelle und Hersteller: Die Uhr von Xiaomi meldet Vorstufen (60/15 min vor dem Wecker), der Server rechnet sie um
+            val body = JSONObject().put("next", next ?: JSONObject.NULL)
+                .put("source", info?.showIntent?.creatorPackage ?: JSONObject.NULL)
+                .put("maker", Build.MANUFACTURER)
+            Api.request(context, "POST", "/api/wake/alarm", body)
             prefs.lastAlarmSent = value
             prefs.lastAlarmReportAt = now
         } catch (_: Exception) {

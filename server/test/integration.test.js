@@ -375,8 +375,9 @@ test('Wecker: Handys melden, frühester Wecker zählt, Einschalten mit Vorlauf',
   await call('POST', '/api/machine/power', { mode: 'off' });
   await until(() => app.machine.snapshot().statusKey === 'off');
   const snoozed = xenia.state.log.length;
-  await call('POST', '/api/wake/alarm', { next: at(6, 39) }, { auth: false, headers: a });
-  await app.wake.tick(at(6, 31));
+  const idA = (await call('GET', '/api/wake')).json.devices.find((d) => d.name === 'Handy A').id;
+  app.wake.report(idA, 'Handy A', at(6, 39), {}, at(6, 30));
+  await app.wake.tick(at(6, 33));
   assert.equal(xenia.state.log.slice(snoozed).filter((l) => l.includes('machine/control')).length, 0);
   await call('POST', '/api/wake/alarm', { next: at(6, 30) }, { auth: false, headers: a });
   // Widget zeigt das nächste geplante Einschalten
