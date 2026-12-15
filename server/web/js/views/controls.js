@@ -508,6 +508,12 @@ function switchesTab(root) {
 // --- Paddle ------------------------------------------------------------------------------
 // Paddle-Modus aus ⇒ Pumpe aus. Maschine aus/offline ⇒ alles gesperrt.
 // Optional Aufnahme wie in der Original-UI: Pumpenleistung über die Zeit als Paddle-Skript speichern.
+// Die Pumpe läuft nur, solange etwa alle 0,5 s ein Befehl kommt. Deshalb wiederholt die App den eingestellten Wert, und
+// zwar sie und nicht der Server: Reißt die Verbindung ab, bleiben die Befehle aus und die Pumpe hält von selbst an.
+const PADDLE_MS = 500;
+// So lange läuft sie längstens weiter, ohne dass jemand den Regler bewegt (Tablet an der Wand, vergessen)
+const PADDLE_IDLE_MS = 60e3;
+
 function paddleTab(root) {
   const features = store.server?.features || {};
   if (!features.paddle) {
@@ -518,7 +524,10 @@ function paddleTab(root) {
   let level = 0;
   let sendTimer = null;
   let pollTimer = null;
+  let pollRun = 0; // nur die zuletzt gestartete Schleife läuft weiter
   let startedAt = null;
+  let touchedAt = 0;
+  let sentAt = 0;
   let inflight = Promise.resolve();
   let rec = null; // { steps, lastLevel, lastAt }
   const vP = h('div', { class: 'v' }, '0,0');
@@ -570,12 +579,13 @@ function paddleTab(root) {
     if (!active) {
       if (rec) setRecording(false);
       stopPump(false);
-    } else poll();
+    } else poll(++pollRun);
     paintEnabled();
   }
   function setLevel(v) {
     level = Math.max(0, Math.min(100, Math.round(v)));
-    if (level > 0 && !startedAt) startedAt = Date.now();
+    touchedAt = Date.now();
+    if (level > 0 && !startedAt) startedAt = touchedAt;
     paint();
     clearTimeout(sendTimer);
     sendTimer = setTimeout(send, 150);
@@ -585,7 +595,8 @@ function paddleTab(root) {
     const lv = level;
     recordLevel(lv);
     inflight = inflight.then(async () => {
-      if (!active) return; // inzwischen ausgeschaltet: nicht mehr senden
+      if (!active || lv !== level) return; // inzwischen ausgeschaltet, gestoppt oder weiterbewegt: nicht mehr senden
+      sentAt = Date.now();
       try {
         await api('/api/machine/paddle', { method: 'POST', body: { level: lv } });
       } catch (e) {
@@ -597,6 +608,7 @@ function paddleTab(root) {
   }
   async function stopPump(notify) {
     clearTimeout(sendTimer);
+    recordLevel(0);
     level = 0;
     startedAt = null;
     paint();
@@ -613,20 +625,31 @@ function paddleTab(root) {
     await run;
     paintEnabled();
   }
-  async function poll() {
+  // Eine Runde: Wert wiederholen, dann Druck lesen – nacheinander, die nächste erst nach beiden Antworten
+  async function poll(run) {
     clearTimeout(pollTimer);
-    if (!active) return;
+    if (!active || run !== pollRun) return;
+    const from = Date.now();
+    if (level > 0 && from - touchedAt > PADDLE_IDLE_MS) {
+      stopPump(false);
+      snackbar(t('home.paddle.idleStop', { s: PADDLE_IDLE_MS / 1000 }));
+    } else if (level > 0 && from - sentAt > PADDLE_MS / 2) send();
+    await inflight;
     try {
       const d = await api('/api/machine/paddle');
       vP.textContent = fmt(d.pressure, 1);
     } catch { /* still */ }
+    if (run !== pollRun) return;
     vT.textContent = startedAt ? String(Math.round((Date.now() - startedAt) / 1000)) : '0';
-    pollTimer = setTimeout(poll, 1000);
+    pollTimer = setTimeout(() => poll(run), Math.max(100, PADDLE_MS - (Date.now() - from)));
   }
+  // App verlassen oder Handy gesperrt: Pumpe aus, sonst liefe sie beim Zurückkommen von selbst wieder an
+  const onHidden = () => { if (document.hidden && active) setActive(false); };
+  document.addEventListener('visibilitychange', onHidden);
 
   // --- Aufnahme ---
   function recordLevel(lv) {
-    if (!rec) return;
+    if (!rec || lv === rec.lastLevel) return;
     const now = Date.now();
     if (rec.lastAt !== null && now - rec.lastAt < 250 && rec.steps.length) {
       rec.lastLevel = lv; // schnelle Bewegung: letzten Wert überschreiben
@@ -698,6 +721,7 @@ function paddleTab(root) {
   return () => {
     un();
     clearTimeout(pollTimer);
+    document.removeEventListener('visibilitychange', onHidden);
     const wasActive = active;
     active = false;
     rec = null;

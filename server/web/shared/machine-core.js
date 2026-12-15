@@ -143,7 +143,7 @@ export const SHOT_POLL_LIMITS = { min: 100, max: 1000 };
 // Pause beim Bezug und kurz nach dem Schalten, auch wenn für den Normalfall ein längerer Takt eingestellt ist
 const FAST_POLL_MS = 300;
 // Paddle und Backflush schicken selbst laufend Anfragen: die normale Abfrage läuft dann höchstens so oft mit
-const PADDLE_POLL_MS = 1000;
+const PADDLE_POLL_MS = 2000;
 
 // Pause zwischen zwei Abfragen im Normalfall, je Zustand (open: App auf irgendeinem Gerät sichtbar, on: Maschine an).
 // Eine eigene Wahl (Einstellungen → System → Abfrage der Maschine) gilt immer. Ohne (null) gilt der Standard, aber nie
@@ -446,6 +446,7 @@ export class Machine extends Emitter {
     this._lastAppAction = 0;
     this._burstUntil = 0; // bis dahin nach einer Aktion schnell abfragen
     this._paddleUntil = 0;
+    this._pumpAt = 0;         // letzter Paddle-Befehl mit laufender Pumpe
     this._liveStarts = [];    // Startzeiten live erkannter Bezüge, die der Bezugszähler noch nicht mitgezählt hat
     this._lastDiag = null;
     this._shotClock = null;   // Fallback, wenn die Firmware keine EXTRACTION_TIME_MS liefert (alte Xenia)
@@ -517,7 +518,9 @@ export class Machine extends Emitter {
     this._polling = true;
     let delay = null;
     try {
-      if (Date.now() >= this._slowAt) {
+      // Nicht, während Paddle oder Backflush pumpen: Die bis zu vier Anfragen schöben sich zwischen die Befehle, die Pumpe
+      // hielte kurz an. Nachgeholt wird es danach.
+      if (Date.now() >= this._slowAt && !this._backflush && Date.now() - this._pumpAt > 2000) {
         await this.refreshSlow();
         this._slowAt = Date.now() + this.cfg.slowPollMs;
       }
@@ -2258,6 +2261,7 @@ export class Machine extends Emitter {
     const lv = clampInt(level, 0, 100);
     this._lastAppAction = Date.now();
     this._paddleUntil = Date.now() + 5000;
+    this._pumpAt = lv > 0 ? Date.now() : 0;
     const d = await this.client.post('/api/v2/paddle/pumppower', { PU_SET_LEVEL_PW_CONTROL: lv });
     return { ok: true, level: lv, supplyValve: num(d?.BB_SET_SUPPLY_VALVE) === 1, drainValve: num(d?.BB_SET_SUPPLY_VALVE_2) === 1 };
   }
@@ -2265,6 +2269,7 @@ export class Machine extends Emitter {
   async paddleStop() {
     await this.client.get('/api/v2/paddle/stop');
     this._paddleUntil = 0;
+    this._pumpAt = 0;
     this.kick(200);
     return { ok: true };
   }
