@@ -65,10 +65,10 @@ test('Langer Takt bremst weder Bezug noch Schalten; Paddle und Backflush bremsen
   assert.equal(m._interval(), 300, 'nach dem Schalten');
   m.cfg.pollActiveMs = 300;
   m._paddleUntil = Date.now() + 5000;
-  assert.equal(m._interval(), 1000, 'Paddle');
+  assert.equal(m._interval(), 2000, 'Paddle');
   m._paddleUntil = 0;
   m._backflush = {};
-  assert.equal(m._interval(), 1000, 'Backflush');
+  assert.equal(m._interval(), 2000, 'Backflush');
 });
 
 test('kick() während einer laufenden Abfrage: eine Schleife, nie zwei Anfragen gleichzeitig', async () => {
@@ -120,4 +120,20 @@ test('Nach einer Zeitüberschreitung wartet die nächste Anfrage, nach anderen F
   assert.ok(at[1] - at[0] < 500, 'nach einem anderen Fehler sofort weiter');
   assert.ok(at[2] - at[1] >= 1000, `${at[2] - at[1]} ms nach der hängenden Anfrage`);
   assert.equal(c.pending, 0);
+});
+
+test('Solange das Paddle pumpt, schieben sich die langsamen Abfragen nicht dazwischen', async () => {
+  const m = new Machine({ machine: { ...DEFAULTS.machine, url: 'http://127.0.0.1:9' }, features: DEFAULTS.features }, { history: new MemoryStore({ shots: [] }) });
+  m._stopped = true; // keine eigene Schleife
+  const seen = [];
+  m.client = { get: async (p) => { seen.push(p); return { MA_STATUS: 5 }; }, post: async (p) => { seen.push(p); return {}; } };
+  const slow = () => seen.includes('/api/v2/overview_single');
+  m._slowAt = 0;
+  await m.paddlePower(35);
+  await m._loop();
+  assert.ok(seen.includes(m.livePath), 'normale Abfrage läuft');
+  assert.equal(slow(), false, 'Pumpe läuft: verschoben');
+  await m.paddlePower(0);
+  await m._loop();
+  assert.equal(slow(), true, 'Pumpe steht: nachgeholt');
 });
