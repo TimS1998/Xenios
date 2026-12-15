@@ -104,7 +104,7 @@ export function createApp(cfg, hooks = {}) {
   // Verlauf der Sensorwerte für Kachel und Widget „Verlauf“ (der Server fragt die Maschine ohnehin ab)
   const historyEveryMs = () => cfg.history.everyS * 1000;
   const liveHistory = new LiveHistory({ spanMs: () => cfg.history.minutes * 60e3, everyMs: historyEveryMs, file: path.join(cfg.dataDir, 'live-history.json') });
-  // Die Maschine nie seltener abfragen, als der Verlauf aufzeichnet (auch ausgeschaltet und ohne offene App)
+  // Ohne eigene Wahl (machine.poll…) die Maschine nie seltener abfragen, als der Verlauf aufzeichnet
   machine.recordEveryMs = historyEveryMs;
   machine.on('state', () => {
     const snap = machine.snapshot();

@@ -1,6 +1,7 @@
 // Verlauf der Sensorwerte für die Kachel „Verlauf“ und das Widget „Verlauf“. Der Server fragt die Maschine ohnehin
 // regelmäßig ab, auch ohne offene App, und merkt sich dabei im eingestellten Takt (Standard 5 s) Temperaturen und Drücke,
-// so lange wie eingestellt (Einstellungen → System → Verlauf; die Abfrage ist nie seltener als der Takt, siehe index.js). Die Datei übersteht Neustarts; geschrieben wird höchstens alle 10 Minuten und
+// so lange wie eingestellt (Einstellungen → System → Verlauf). Ist die Abfrage der Maschine dort auf einen längeren Takt
+// gestellt, zeichnet er nur so oft auf. Die Datei übersteht Neustarts; geschrieben wird höchstens alle 10 Minuten und
 // beim Beenden, das schont die SD-Karte eines Raspberry Pi.
 import { JsonStore } from './store.js';
 

@@ -460,15 +460,24 @@ test('Verlauf: Server zeichnet ohne offene App auf, Dauer einstellbar', async ()
   assert.equal((await call('GET', '/api/state')).json.server.history.minutes, 1440);
   assert.equal((await call('GET', '/api/history')).json.minutes, 1440);
   await call('PUT', '/api/admin/config', { changes: { 'history.minutes': 60 } });
-  // Takt: 1–60 s; die Maschine wird nie seltener abgefragt (auch ohne offene App und ausgeschaltet)
+  // Takt: 1–60 s; ohne eigene Wahl wird die Maschine nie seltener abgefragt (auch ohne offene App und ausgeschaltet)
   for (const bad of [0, 61, 2.5]) assert.equal((await call('PUT', '/api/admin/config', { changes: { 'history.everyS': bad } })).status, 400, `Takt ${bad}`);
   assert.equal((await call('PUT', '/api/admin/config', { changes: { 'history.everyS': 1 } })).status, 200);
   assert.equal((await call('GET', '/api/state')).json.server.history.everyS, 1);
   assert.equal((await call('GET', '/api/history')).json.everyS, 1);
   const saved = { ...app.machine.cfg };
   try {
-    Object.assign(app.machine.cfg, { pollIdleMs: 10000, pollBackgroundMs: 10000 });
+    Object.assign(app.machine.cfg, { pollIdleMs: null, pollBackgroundOnMs: null, pollBackgroundMs: null });
     assert.ok(app.machine._interval() <= 1000, `Abfrage alle ${app.machine._interval()} ms`);
+    // Eigene Wahl je Zustand: prüfen, sofort anwenden, gilt vor dem Takt des Verlaufs
+    const poll = (changes) => call('PUT', '/api/admin/config', { changes });
+    for (const bad of [50, 60000, 'oft']) assert.equal((await poll({ 'machine.pollBackgroundMs': bad })).status, 400, `Abfrage ${bad}`);
+    assert.equal((await poll({ 'machine.pollActiveMs': null })).status, 400, 'App offen, Maschine an: kein Automatisch');
+    r = await poll({ 'machine.pollActiveMs': 2000, 'machine.pollIdleMs': 5000, 'machine.pollBackgroundOnMs': 10000, 'machine.pollBackgroundMs': 30000 });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.values['machine.pollBackgroundMs'], 30000);
+    assert.equal(app.machine.cfg.pollBackgroundOnMs, 10000);
+    assert.equal((await poll({ 'machine.pollBackgroundMs': null })).json.values['machine.pollBackgroundMs'], null);
   } finally { Object.assign(app.machine.cfg, saved); }
   await call('PUT', '/api/admin/config', { changes: { 'history.everyS': 5 } });
   r = await call('GET', '/api/history', undefined, { auth: false });

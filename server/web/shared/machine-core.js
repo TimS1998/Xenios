@@ -137,8 +137,24 @@ export const MIN_SHOT_LIMITS = { min: 0, max: 60 };
 
 // Abfrage-Takt während eines Bezugs: Pause nach jeder Antwort der Maschine (ms). Kürzer = feinere Kurven, mehr Anfragen
 // an die Maschine (die selbst 75–400 ms je Antwort braucht). Einstellbar unter Bezüge (history.data.settings.shotPollMs);
-// ohne eigene Wahl gilt machine.pollActiveMs des Servers.
+// ohne eigene Wahl gilt FAST_POLL_MS.
 export const SHOT_POLL_LIMITS = { min: 100, max: 1000 };
+
+// Pause beim Bezug und kurz nach dem Schalten, auch wenn für den Normalfall ein längerer Takt eingestellt ist
+const FAST_POLL_MS = 300;
+// Paddle und Backflush schicken selbst laufend Anfragen: die normale Abfrage läuft dann höchstens so oft mit
+const PADDLE_POLL_MS = 1000;
+
+// Pause zwischen zwei Abfragen im Normalfall, je Zustand (open: App auf irgendeinem Gerät sichtbar, on: Maschine an).
+// Eine eigene Wahl (Einstellungen → System → Abfrage der Maschine) gilt immer. Ohne (null) gilt der Standard, aber nie
+// seltener als der Takt des Verlaufs (everyMs, 0 = kein Verlauf).
+export function statePollMs(cfg, { open, on }, everyMs = 0) {
+  if (open && on) return cfg.pollActiveMs;
+  const own = open ? cfg.pollIdleMs : on ? cfg.pollBackgroundOnMs : cfg.pollBackgroundMs;
+  if (own) return own;
+  const auto = open ? 2000 : on ? Math.min(cfg.pollBackgroundMs || 5000, 5000) : 10000;
+  return everyMs > 0 ? Math.min(auto, everyMs) : auto;
+}
 
 // Nachtropfen: Nach dem Pumpenstopp läuft noch Kaffee in die Tasse, und die Waage der Xenia meldet einen neuen Wert nur
 // alle paar Sekunden. Beim Ende des Bezugs steht deshalb noch zu wenig auf der Waage (z. B. 36 statt 40 g). Xenios liest
@@ -301,6 +317,9 @@ export function timerToMinutes(v) {
 const num = (v) => (v === undefined || v === null || v === '' ? null : Number(v));
 const round = (v, d = 1) => (v === null || !Number.isFinite(v) ? null : Math.round(v * 10 ** d) / 10 ** d);
 
+// Nach einer Zeitüberschreitung arbeitet der ESP32 womöglich noch an der alten Anfrage: so lange wartet die nächste
+const TIMEOUT_REST_MS = 1000;
+
 export class XeniaClient {
   constructor({ url, timeoutMs = 6000, fetch: fetchImpl }) {
     this.fetch = fetchImpl || ((...a) => globalThis.fetch(...a));
@@ -311,13 +330,16 @@ export class XeniaClient {
   }
 
   // Alle Anfragen nacheinander (der ESP32 verträgt keine parallelen Zugriffe gut).
-  request(method, apiPath, body) {
+  _queue(run) {
     if (this.pending > 20) return Promise.reject(new Error(t('core.client.overloaded')));
     this.pending++;
-    const run = () => this._do(method, apiPath, body).finally(() => { this.pending--; });
-    const p = this.chain.then(run, run);
-    this.chain = p.catch(() => {});
+    const p = this.chain.then(run).finally(() => { this.pending--; });
+    this.chain = p.then(() => {}, (e) => (e.timedOut || e.name === 'TimeoutError' ? new Promise((ok) => setTimeout(ok, TIMEOUT_REST_MS)) : undefined));
     return p;
+  }
+
+  request(method, apiPath, body) {
+    return this._queue(() => this._do(method, apiPath, body));
   }
 
   async _do(method, apiPath, body) {
@@ -338,7 +360,7 @@ export class XeniaClient {
       });
     } catch (e) {
       const why = e.name === 'TimeoutError' ? t('core.client.timeout') : e.cause?.code || e.message;
-      throw Object.assign(new Error(t('core.client.unreachable', { why })), { status: 502, expose: true });
+      throw Object.assign(new Error(t('core.client.unreachable', { why })), { status: 502, expose: true, timedOut: e.name === 'TimeoutError' });
     }
     const text = await res.text();
     if (!res.ok) {
@@ -367,24 +389,15 @@ export class XeniaClient {
 
   // Unveränderte Weitergabe (Grind-by-Sync-Vermittler), in derselben Warteschlange wie alle anderen Anfragen.
   raw(method, apiPath, body, contentType) {
-    if (this.pending > 20) return Promise.reject(new Error(t('core.client.overloaded')));
-    this.pending++;
-    const run = async () => {
-      try {
-        const res = await this.fetch(this.url + apiPath, {
-          method,
-          headers: body !== undefined && contentType ? { 'Content-Type': contentType } : {},
-          body,
-          signal: AbortSignal.timeout(this.timeoutMs),
-        });
-        return { status: res.status, type: res.headers.get('content-type'), body: new Uint8Array(await res.arrayBuffer()) };
-      } finally {
-        this.pending--;
-      }
-    };
-    const p = this.chain.then(run, run);
-    this.chain = p.catch(() => {});
-    return p;
+    return this._queue(async () => {
+      const res = await this.fetch(this.url + apiPath, {
+        method,
+        headers: body !== undefined && contentType ? { 'Content-Type': contentType } : {},
+        body,
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+      return { status: res.status, type: res.headers.get('content-type'), body: new Uint8Array(await res.arrayBuffer()) };
+    });
   }
 }
 
@@ -425,6 +438,8 @@ export class Machine extends Emitter {
     };
     this._offsets = { bg: 0, bb: 0 };
     this._timer = null;
+    this._polling = false;    // eine Abfrage läuft gerade
+    this._kickIn = null;      // währenddessen per kick() gewünschte Pause bis zur nächsten
     this._slowAt = 0;
     this._failSince = null;
     this._offlineNotified = false;
@@ -466,34 +481,40 @@ export class Machine extends Emitter {
     if (wake) this.kick();
   }
 
+  // Bald (nach delay ms) wieder abfragen. Läuft gerade eine Abfrage, plant erst ihr Ende die nächste: ein eigener Timer
+  // ergäbe eine zweite Schleife neben der ersten. Antwortet die Maschine langsamer als die Pause, blieben beide bestehen:
+  // doppelt so viele Anfragen, ohne Pause dazwischen, gerade wenn sie ohnehin langsam ist.
   kick(delay = 0) {
     if (this._stopped) return;
+    if (this._polling) this._kickIn = Math.min(this._kickIn ?? Infinity, delay);
+    else this._schedule(delay);
+  }
+
+  _schedule(delay) {
     clearTimeout(this._timer);
     this._timer = setTimeout(() => this._loop(), delay);
     this._timer.unref?.();
   }
 
-  // Pause bis zur nächsten Abfrage; nie länger als der Takt des Verlaufs (recordEveryMs, nur auf dem Server gesetzt),
-  // solange die Maschine antwortet
-  _interval() {
-    const ms = this._pollMs();
-    const every = this.state.online ? this.recordEveryMs?.() : 0;
-    return every > 0 ? Math.min(ms, every) : ms;
+  // Schneller Takt; in der Konfiguration noch kürzer möglich
+  get _fastMs() {
+    return Math.min(this.cfg.pollActiveMs, FAST_POLL_MS);
   }
 
-  _pollMs() {
+  // Pause bis zur nächsten Abfrage (recordEveryMs: Takt des Verlaufs, nur auf dem Server gesetzt)
+  _interval() {
     const s = this.state;
     if (s.shot.running || this._drip) return this.shotPollMs;
-    if (s.status === 4) return this.cfg.pollActiveMs;
+    if (this._backflush || Date.now() < this._paddleUntil) return Math.max(this.cfg.pollActiveMs, PADDLE_POLL_MS);
     // nach einer Aktion (App, Widget, Wecker) eine Weile schnell nachsehen, auch ohne offene App: die Maschine meldet
-    // z. B. das Einschalten erst nach einigen Sekunden, sonst bliebe der alte Zustand bis zur nächsten Abfrage (10 s)
-    if (Date.now() < this._burstUntil) return this.cfg.pollActiveMs;
-    if (this.viewers > 0) return s.status && s.status !== 0 ? this.cfg.pollActiveMs : this.cfg.pollIdleMs;
-    return s.status && s.status !== 0 ? Math.min(this.cfg.pollBackgroundMs, 5000) : this.cfg.pollBackgroundMs;
+    // z. B. das Einschalten erst nach einigen Sekunden, sonst bliebe der alte Zustand bis zur nächsten Abfrage
+    if (s.status === 4 || Date.now() < this._burstUntil) return this._fastMs;
+    return statePollMs(this.cfg, { open: this.viewers > 0, on: Boolean(s.status) }, s.online ? this.recordEveryMs?.() : 0);
   }
 
   async _loop() {
     clearTimeout(this._timer);
+    this._polling = true;
     let delay = null;
     try {
       if (Date.now() >= this._slowAt) {
@@ -515,10 +536,12 @@ export class Machine extends Emitter {
       } else {
         this._markOffline(e);
       }
+    } finally {
+      this._polling = false;
+      const kicked = this._kickIn ?? Infinity;
+      this._kickIn = null;
+      if (!this._stopped) this._schedule(Math.min(kicked, delay ?? this._interval()));
     }
-    if (this._stopped) return;
-    this._timer = setTimeout(() => this._loop(), delay ?? this._interval());
-    this._timer.unref?.();
   }
 
   async refreshSlow() {
@@ -657,7 +680,7 @@ export class Machine extends Emitter {
         const p = this._pendingScript;
         if (p && Date.now() - p.at < 20e3) s.shot.script = { id: p.id, title: p.title ?? this.builtinScripts()[p.id] ?? null, steps: p.steps ?? null, ...(p.profile ? { profile: p.profile } : {}) };
         this._pendingScript = null;
-        this.kick(this.cfg.pollActiveMs);
+        this.kick(this._fastMs);
       }
       if (extractionMs == null || extractionMs === 0) extractionMs = Date.now() - (this._shotClock || Date.now());
       s.shot.timeMs = extractionMs;
@@ -710,7 +733,7 @@ export class Machine extends Emitter {
       s.lastFault = { at: new Date().toISOString(), get text() { return text ? text() : t('core.lastFault.machine'); } };
       this._event('fault', () => ({ title: t('core.events.fault.title'), body: body ? body() : t('core.events.fault.body'), tag: 'fault' }));
     }
-    if (prevStatus !== status) this.kick(this.cfg.pollActiveMs);
+    if (prevStatus !== status) this.kick(this._fastMs);
     this.emit('state');
   }
 
@@ -1357,13 +1380,13 @@ export class Machine extends Emitter {
   // Abfrage-Takt während eines Bezugs (ms Pause nach jeder Antwort, siehe SHOT_POLL_LIMITS)
   get shotPollMs() {
     const v = Number(this.history.data.settings?.shotPollMs);
-    return Number.isFinite(v) && v >= SHOT_POLL_LIMITS.min && v <= SHOT_POLL_LIMITS.max ? v : this.cfg.pollActiveMs;
+    return Number.isFinite(v) && v >= SHOT_POLL_LIMITS.min && v <= SHOT_POLL_LIMITS.max ? v : this._fastMs;
   }
 
   shotSettings() {
     return {
       minShotS: this.minShotMs / 1000, limits: MIN_SHOT_LIMITS, defaultMinShotS: MIN_SHOT_MS / 1000, defaultDoseG: this.defaultDoseG, shotTime: this.shotTime,
-      shotPollMs: this.shotPollMs, pollLimits: SHOT_POLL_LIMITS, defaultShotPollMs: this.cfg.pollActiveMs,
+      shotPollMs: this.shotPollMs, pollLimits: SHOT_POLL_LIMITS, defaultShotPollMs: this._fastMs,
     };
   }
 
@@ -1569,7 +1592,7 @@ export class Machine extends Emitter {
 
   _careStatus(task, shots, now) {
     const last = task.lastAt ? Date.parse(task.lastAt) : null;
-    const daysSince = last ? Math.floor((now - last) / 86400e3) : null;
+    const daysSince = last ? Math.max(0, Math.floor((now - last) / 86400e3)) : null; // gerade erst angelegt: last kann 1 ms nach now liegen
     const shotsSince = last ? shots.filter((x) => Date.parse(x.endedAt) > last).length : null;
     const used = task.unit === 'shots' ? shotsSince : daysSince;
     const builtin = CARE_TASKS.some((d) => d.id === task.id);
@@ -2234,13 +2257,14 @@ export class Machine extends Emitter {
     if (!this.features.paddle) throw httpError(403, t('core.errors.paddleDisabled'));
     const lv = clampInt(level, 0, 100);
     this._lastAppAction = Date.now();
+    this._paddleUntil = Date.now() + 5000;
     const d = await this.client.post('/api/v2/paddle/pumppower', { PU_SET_LEVEL_PW_CONTROL: lv });
-    this.kick(200);
     return { ok: true, level: lv, supplyValve: num(d?.BB_SET_SUPPLY_VALVE) === 1, drainValve: num(d?.BB_SET_SUPPLY_VALVE_2) === 1 };
   }
 
   async paddleStop() {
     await this.client.get('/api/v2/paddle/stop');
+    this._paddleUntil = 0;
     this.kick(200);
     return { ok: true };
   }

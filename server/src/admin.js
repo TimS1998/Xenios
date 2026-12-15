@@ -32,6 +32,9 @@ const oneOf = (label, list) => (v) => {
   if (!list.includes(v)) throw bad(t('server.validate.oneOf', { label: lbl(label), list: list.join(', ') }));
   return v;
 };
+// Pause zwischen zwei Abfragen der Maschine. Höchstens 30 s: ab 1 min zeichnet der Verlauf eine Lücke (Maschine nicht erreichbar).
+const pollMs = int(() => t('server.fields.machinePoll'), 100, 30000);
+const pollMsOrAuto = (v) => (v === null || v === '' ? null : pollMs(v));
 const HOST_RE = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|(?:\d{1,3}\.){3}\d{1,3}|[0-9a-fA-F:]{2,39})$/;
 const host = (label) => (v) => {
   const s = String(v ?? '').trim();
@@ -79,6 +82,10 @@ export const FIELDS = {
   publicUrl: (v) => (v === null || v === '' ? null : publicUrl(v)),
   'machine.url': (v) => deviceUrl(v, t('server.fields.machineUrl')),
   'machine.api': oneOf(() => t('server.fields.machineApi'), ['bbs', 'classic']),
+  'machine.pollActiveMs': pollMs,
+  'machine.pollIdleMs': pollMsOrAuto,
+  'machine.pollBackgroundOnMs': pollMsOrAuto,
+  'machine.pollBackgroundMs': pollMsOrAuto,
   'machine.look.color': hexColor(() => t('server.fields.machineColor')),
   'machine.look.grip': (v) => (v === null || v === '' ? null : v === 'chrome' ? 'chrome' : hexColor(t('server.fields.gripColor'))(v)),
   'machine.look.tray': (v) => (v === null || v === '' ? null : hexColor(t('server.fields.trayColor'))(v)),
@@ -194,11 +201,12 @@ export async function probeTunnel(url, instance, { fetchImpl = globalThis.fetch 
   throw httpError(502, t('server.tunnel.unexpected', { status: res.status }));
 }
 
-export async function probeDevice({ kind, url, password }, { pinned = null, instance = null } = {}) {
+export async function probeDevice({ kind, url, password }, { pinned = null, instance = null, machine = null } = {}) {
   if (kind === 'tunnel') return probeTunnel(publicUrl(url), instance);
   if (kind === 'machine') {
     const base = deviceUrl(url, t('server.fields.machineUrl'));
-    const client = new XeniaClient({ url: base, timeoutMs: 4000 });
+    // Dieselbe Maschine: in die Warteschlange der laufenden Abfrage, nicht gleichzeitig daneben
+    const client = machine?.client.url === base ? machine.client : new XeniaClient({ url: base, timeoutMs: 4000 });
     const m = await client.get('/api/v2/machine');
     if (m?.MA_TYPE === undefined) throw httpError(502, t('server.probe.noXenia'));
     let apiHint = 'classic';
@@ -415,7 +423,7 @@ export function authRoutes(route, app) {
   }, { auth: false });
   route('POST', '/auth/setup/probe', async (ctx) => {
     await checkSetupCode(ctx);
-    return probeDevice(ctx.body, { instance: app.instance });
+    return probeDevice(ctx.body, { instance: app.instance, machine });
   }, { auth: false });
   route('POST', '/auth/setup', async (ctx) => {
     await checkSetupCode(ctx);
@@ -486,7 +494,7 @@ export function authRoutes(route, app) {
       return probe.probe();
     }
     const same = body.kind === 'grinder' && deviceUrl(body.url, t('server.fields.grinderUrl')) === cfg.grinder.url;
-    return probeDevice({ ...body, password: body.password || (same ? cfg.grinder.password : '') }, { pinned: same ? grinder.pinnedFingerprint : null, instance: app.instance });
+    return probeDevice({ ...body, password: body.password || (same ? cfg.grinder.password : '') }, { pinned: same ? grinder.pinnedFingerprint : null, instance: app.instance, machine });
   });
   route('POST', '/api/admin/grinder/unpin', async (ctx) => {
     grinder.unpin();

@@ -114,6 +114,7 @@ export default {
     logLevel: 'Log',
     history: 'History',
     historyEvery: 'History interval',
+    machinePoll: 'Machine polling (ms)',
     firmwareCheck: 'Check for new firmware',
     trustProxy: 'Trusted proxy',
     httpPort: 'Tunnel port',
