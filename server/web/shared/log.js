@@ -1,4 +1,4 @@
-// Minimales Logging mit Zeitstempel. Passwörter/Tokens werden nie geloggt.
+// Minimales Logging mit Zeitstempel in Ortszeit (wie Zeitplan und Wecker). Passwörter/Tokens werden nie geloggt.
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 };
 let current = LEVELS.info;
 
@@ -8,7 +8,8 @@ export function setLogLevel(name) {
 
 function out(level, scope, msg, extra) {
   if (LEVELS[level] < current) return;
-  const ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const now = new Date();
+  const ts = new Date(now - now.getTimezoneOffset() * 60e3).toISOString().replace('T', ' ').slice(0, 19);
   const line = `${ts} ${level.toUpperCase().padEnd(5)} [${scope}] ${msg}`;
   const fn = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;
   if (extra !== undefined) fn(line, extra);

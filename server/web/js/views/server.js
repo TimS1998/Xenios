@@ -1,11 +1,12 @@
 // Einstellungen, die auf dem Server liegen (config.json, sofort wirksam). Jede Unterseite der Einstellungen zeigt
 // einen Teil davon: Modell & Aussehen, Mühle & Grind-by-Sync, Von unterwegs, Benachrichtigungen, Sicherheit, System.
-import { h, icon, snackbar, switchEl, sheet, confirmDialog, ago } from '../ui.js';
+import { h, icon, snackbar, switchEl, sheet, confirmDialog, ago, fmt } from '../ui.js';
 import { api, refreshState } from '../api.js';
 import { logout } from '../app.js';
 import { paintPush, deviceFolds } from './settings.js';
 import { fillProbe, revealToggle, shake, tunnelGuide, apiChoice } from '../setup.js';
 import { t, locale } from '../../shared/i18n.js';
+import { statePollMs } from '../../shared/machine-core.js';
 
 const LOCK_HINT = () => t('settings.server.lockHint');
 
@@ -473,7 +474,23 @@ export const serverPage = (part) => (root) => {
       h('div', { class: 'small muted', style: { 'margin-top': '12px' } }, t('settings.system.historyEvery')),
       pick(t('settings.system.historyEvery'), 'history.everyS', [[1, '1 s'], [2, '2 s'], [5, '5 s'], [10, '10 s']]),
       h('p', { class: 'small muted' }, t('settings.system.historyEveryHint')));
-    return [system, time, history, backup];
+    // Abfrage der Maschine: Pause je Zustand; null = automatisch (wie viel das ist, hängt am Takt des Verlaufs)
+    const seconds = (ms) => fmt(ms / 1000, ms % 1000 ? 1 : 0);
+    const pollRow = (label, key, state, choices) => {
+      const auto = () => statePollMs({ pollBackgroundMs: value('machine.pollBackgroundMs'), [key]: null }, state, value('history.everyS') * 1000);
+      return [
+        h('div', { class: 'small muted', style: { 'margin-top': '12px' } }, label),
+        pick(label, `machine.${key}`, choices.map((ms) => [ms, ms === null ? t('settings.system.pollAuto', { s: seconds(auto()) }) : `${seconds(ms)} s`])),
+      ];
+    };
+    const poll = card(t('settings.system.poll'), 'refresh',
+      h('p', { class: 'small muted' }, t('settings.system.pollHint')),
+      ...pollRow(t('settings.system.pollOpenOn'), 'pollActiveMs', { open: true, on: true }, [300, 500, 1000, 2000, 5000]),
+      ...pollRow(t('settings.system.pollOpenOff'), 'pollIdleMs', { open: true, on: false }, [null, 2000, 5000, 10000, 30000]),
+      ...pollRow(t('settings.system.pollClosedOn'), 'pollBackgroundOnMs', { open: false, on: true }, [null, 2000, 5000, 10000, 30000]),
+      ...pollRow(t('settings.system.pollClosedOff'), 'pollBackgroundMs', { open: false, on: false }, [null, 5000, 10000, 30000]),
+      h('p', { class: 'small muted' }, t('settings.system.pollShotHint')));
+    return [system, time, poll, history, backup];
   }
 
   const PARTS = { modell: modelCards, muehle: grinderCards, unterwegs: remoteCards, benachrichtigungen: notifyCards, sicherheit: securityCards, system: systemCards };

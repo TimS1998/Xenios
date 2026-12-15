@@ -15,6 +15,8 @@ import { unzip } from '../src/grinder.js';
 import { Grinder } from '../web/shared/grinder-core.js';
 import { makeZip, packBackup, readBackup } from '../src/backup.js';
 import { JsonStore } from '../src/store.js';
+import { Wake } from '../src/wake.js';
+import { logger } from '../src/log.js';
 import { compareVersions, helperAlive, requestUpdate, readUpdate, resetLatestCache, fetchLatest } from '../src/update.js';
 import { tunnelTokenFromPaste, requestTunnelToken, tunnelTokenFile, waitForTunnelApplied } from '../src/tunnel-token.js';
 
@@ -268,4 +270,104 @@ test('Sicherung: ZIP packen und wieder lesen', async () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// Wecker-Automatik ohne Server: Uhrzeit von Hand, Maschine zählt nur die Einschaltbefehle
+function wakeBench() {
+  const on = [];
+  const m = { status: 'off' };
+  let now = 0;
+  const wake = new Wake({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'xenios-wake-')) }, {
+    snapshot: () => ({ online: true, statusKey: m.status }),
+    power: async (mode) => { m.status = mode; on.push(new Date(now).toTimeString().slice(0, 5)); },
+  });
+  wake.setConfig({ enabled: true, leadMin: 15 });
+  const at = (h, min, s = 0) => new Date(2026, 11, 15, h, min, s).getTime();
+  return {
+    wake, on, m, at,
+    next: () => new Date(wake.store.data.devices.a.next).toTimeString().slice(0, 5),
+    report: (t, next, from) => wake.report('a', 'Handy', next, from, t),
+    // alle 15 s wie der Server
+    run: async (from, to) => { for (now = from; now <= to; now += 15e3) await wake.tick(now); },
+  };
+}
+const XIAOMI = { source: 'com.android.deskclock', maker: 'Xiaomi' };
+
+test('Wecker: beim Stellen kurz aktive Zeit schaltet nicht ein, kurzfristiger Wecker nach 2 min', async () => {
+  const b = wakeBench();
+  // 15.12.2026: 05:34 kurz 05:43 gemeldet, Sekunden später der richtige Wecker
+  b.report(b.at(5, 33, 50), b.at(5, 43));
+  await b.run(b.at(5, 33, 55), b.at(5, 34, 30));
+  b.report(b.at(5, 34, 35), b.at(7, 55));
+  await b.run(b.at(5, 34, 40), b.at(7, 50));
+  assert.deepEqual(b.on, ['07:40']);
+
+  const c = wakeBench();
+  c.report(c.at(5, 34), c.at(5, 45));
+  await c.run(c.at(5, 34), c.at(5, 45));
+  assert.deepEqual(c.on, ['05:36']);
+});
+
+test('Wecker: verschobener Wecker schaltet wieder ein, geschlummerter nicht', async () => {
+  const b = wakeBench();
+  b.report(b.at(5, 0), b.at(6, 0));
+  await b.run(b.at(5, 44), b.at(5, 46));
+  b.m.status = 'off';
+  b.report(b.at(5, 50), b.at(7, 0)); // vor dem Klingeln auf 07:00 verschoben
+  await b.run(b.at(5, 50), b.at(6, 46));
+  assert.deepEqual(b.on, ['05:45', '06:45']);
+  b.m.status = 'off';
+  b.report(b.at(7, 0), b.at(7, 10)); // geschlummert
+  await b.run(b.at(7, 0), b.at(7, 10));
+  assert.equal(b.on.length, 2);
+});
+
+test('Wecker: Vorstufen der Xiaomi-Uhr (60/15 min vorher) ergeben die echte Weckerzeit', async () => {
+  const b = wakeBench();
+  b.report(b.at(5, 34), b.at(7, 46), XIAOMI);
+  assert.equal(b.next(), '08:46');
+  await b.run(b.at(7, 0), b.at(7, 46));
+  b.report(b.at(7, 46), b.at(8, 31), XIAOMI);
+  assert.equal(b.next(), '08:46');
+  await b.run(b.at(7, 46), b.at(8, 31));
+  b.report(b.at(8, 31), b.at(8, 46), XIAOMI);
+  assert.equal(b.next(), '08:46');
+  await b.run(b.at(8, 31), b.at(8, 46));
+  assert.deepEqual(b.on, ['08:31']);
+  // Danach Schlummern und ein zweiter Wecker: echte Zeit, kein erneutes Einschalten
+  b.m.status = 'off';
+  b.report(b.at(8, 46), b.at(8, 55), XIAOMI);
+  assert.equal(b.next(), '08:55');
+  await b.run(b.at(8, 46), b.at(8, 55));
+  assert.equal(b.on.length, 1);
+
+  // In weniger als einer Stunde gestellt: erst die späteste Möglichkeit, die nächste Stufe stellt es richtig
+  const c = wakeBench();
+  c.report(c.at(6, 0), c.at(6, 30), XIAOMI);
+  assert.equal(c.next(), '07:30');
+  c.report(c.at(6, 30), c.at(6, 45), XIAOMI);
+  assert.equal(c.next(), '06:45');
+
+  // Andere Uhr-App auf dem Xiaomi, andere Hersteller und ältere Apps ohne Quelle: unverändert
+  for (const from of [{ source: 'com.google.android.deskclock', maker: 'Xiaomi' }, { source: 'com.android.deskclock', maker: 'Google' }, undefined]) {
+    const d = wakeBench();
+    d.report(d.at(5, 34), d.at(7, 46), from);
+    assert.equal(d.next(), '07:46');
+  }
+});
+
+test('Log: Zeitstempel in der eingestellten Zeitzone', () => {
+  const { TZ } = process.env;
+  const { log } = console;
+  const lines = [];
+  console.log = (l) => lines.push(l);
+  try {
+    process.env.TZ = 'Asia/Tokyo';
+    logger('test').info('Hallo');
+  } finally {
+    console.log = log;
+    if (TZ === undefined) delete process.env.TZ; else process.env.TZ = TZ;
+  }
+  const logged = Date.parse(`${lines[0].slice(0, 19).replace(' ', 'T')}+09:00`);
+  assert.ok(Math.abs(logged - Date.now()) < 5000, lines[0]);
 });

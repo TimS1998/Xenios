@@ -31,9 +31,12 @@ export const DEFAULTS = {
     url: 'http://192.168.178.55',
     api: 'bbs',               // 'bbs' = neue Xenia (Brew-by-Sync), 'classic' = alte Xenia (DBL-API)
     timeoutMs: 6000,
-    pollActiveMs: 300,        // App offen und Maschine an / Bezug läuft (Pause nach jeder Antwort; die Xenia braucht selbst 75–400 ms)
-    pollIdleMs: 2000,         // App offen, Maschine aus
-    pollBackgroundMs: 10000,  // Keine App offen (nur für Push-Benachrichtigungen)
+    // Abfrage der Maschine: Pause nach jeder Antwort je Zustand (die Xenia braucht selbst 75–400 ms). null = automatisch:
+    // Standard, aber nie seltener als der Takt des Verlaufs (siehe statePollMs). Bezug und Schalten gehen immer schnell.
+    pollActiveMs: 300,        // App offen, Maschine an
+    pollIdleMs: null,         // App offen, Maschine aus (automatisch 2 s)
+    pollBackgroundOnMs: null, // keine App offen, Maschine an (automatisch 5 s)
+    pollBackgroundMs: null,   // keine App offen, Maschine aus (automatisch 10 s, mit dem Takt des Verlaufs ab Werk 5 s)
     slowPollMs: 60000,        // Einstellungen, Zähler, Tank
     // Frontansicht unter „Schalter“: style 'render' (ganze Maschine) oder 'simple' (nur die Taster als Linien);
     // für den Render Gehäusefarbe, Seite der Dampflanze (Heißwasser gegenüber) und Ventile ('lever' Hebel,

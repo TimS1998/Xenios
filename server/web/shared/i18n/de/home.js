@@ -370,7 +370,7 @@ export default {
     latest: 'Spätester Wecker',
     phones: 'Handys',
     showAlarms: 'Alle Wecker in der Uhr-App ansehen',
-    wakeHelp: 'Android verrät pro Handy nur den nächsten Wecker, nicht die ganze Liste. Jedes Handy meldet ihn selbst, sobald er sich ändert. „Wecker prüfen“ fragt das Handy ab, auf dem diese Seite gerade offen ist. Es zählt der früheste Wecker der ausgewählten Handys. Wird ein Wecker kurzfristig gestellt, schaltet der Server sofort ein. Läuft die Maschine schon, passiert nichts.',
+    wakeHelp: 'Android verrät pro Handy nur den nächsten Wecker, nicht die ganze Liste. Jedes Handy meldet ihn selbst, sobald er sich ändert. „Wecker prüfen“ fragt das Handy ab, auf dem diese Seite gerade offen ist. Es zählt der früheste Wecker der ausgewählten Handys. Wird ein Wecker kurzfristig gestellt, schaltet der Server nach 2 Minuten ein, falls er dann noch gilt. Läuft die Maschine schon, passiert nichts.',
     wakeSaved: 'Wecker-Einstellungen gespeichert',
     unsaved: 'Timer-Änderungen nicht gespeichert',
     pickTime: 'Uhrzeit',

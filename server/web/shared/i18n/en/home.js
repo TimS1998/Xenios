@@ -370,7 +370,7 @@ export default {
     latest: 'Latest alarm',
     phones: 'Phones',
     showAlarms: 'View all alarms in the Clock app',
-    wakeHelp: 'Android only reveals the next alarm for each phone, not the whole list. Each phone reports it itself whenever it changes. “Check alarm” queries the phone this page is currently open on. The earliest alarm of the selected phones counts. If an alarm is set at short notice, the server turns on immediately. If the machine is already running, nothing happens.',
+    wakeHelp: 'Android only reveals the next alarm for each phone, not the whole list. Each phone reports it itself whenever it changes. “Check alarm” queries the phone this page is currently open on. The earliest alarm of the selected phones counts. If an alarm is set at short notice, the server turns on after 2 minutes, provided it is still set. If the machine is already running, nothing happens.',
     wakeSaved: 'Alarm settings saved',
     unsaved: 'Timer changes not saved',
     pickTime: 'Time',

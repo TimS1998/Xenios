@@ -114,6 +114,7 @@ export default {
     logLevel: 'Protokoll',
     history: 'Verlauf',
     historyEvery: 'Takt des Verlaufs',
+    machinePoll: 'Abfrage der Maschine (ms)',
     firmwareCheck: 'Auf neue Firmware prüfen',
     trustProxy: 'Vertrauter Proxy',
     httpPort: 'Tunnel-Port',

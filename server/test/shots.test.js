@@ -201,7 +201,7 @@ test('Nachtropfen: Ausbeute wächst nach dem Pumpenstopp weiter, „Bezug fertig
   const shot = m.history.data.shots[0];
   assert.equal(shot.weight, 35.9);
   assert.ok(m._drip, 'wartet auf das Nachtropfen');
-  assert.equal(m._pollMs(), m.shotPollMs, 'währenddessen schnell abfragen');
+  assert.equal(m._interval(), m.shotPollMs, 'währenddessen schnell abfragen');
   assert.equal(events.filter((e) => e.topic === 'shot').length, 0, 'noch keine Meldung');
   m._applyLive(diag(4, 25300, { PU_LOADCELL_VOLUME: 38.1 }));
   m._applyLive(diag(1, 25300, { PU_LOADCELL_VOLUME: 39.8 }));
@@ -268,7 +268,7 @@ test('Abfrage beim Bezug einstellbar', () => {
   assert.equal(st.defaultShotPollMs, DEFAULTS.machine.pollActiveMs);
   assert.equal(m.setShotSettings({ shotPollMs: 150 }).shotPollMs, 150);
   m.state.shot.running = true;
-  assert.equal(m._pollMs(), 150);
+  assert.equal(m._interval(), 150);
   m.state.shot.running = false;
   assert.throws(() => m.setShotSettings({ shotPollMs: 20 }), /zwischen 100 und 1000 ms/);
   assert.throws(() => m.setShotSettings({ shotPollMs: 'schnell' }), /zwischen 100 und 1000 ms/);
