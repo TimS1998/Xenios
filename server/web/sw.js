@@ -1,5 +1,5 @@
 // Service Worker: App-Hülle offline verfügbar, Push-Benachrichtigungen, Aktionen aus der Benachrichtigung.
-const VERSION = 'xenios-v2.14.3';
+const VERSION = 'xenios-v2.14.4';
 const SHELL = [
   '/', '/index.html', '/app.css', '/manifest.webmanifest',
   '/fonts/open-sans-latin-300-normal.woff2', '/fonts/open-sans-latin-400-normal.woff2', '/fonts/open-sans-latin-600-normal.woff2',
