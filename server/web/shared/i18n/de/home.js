@@ -347,6 +347,7 @@ export default {
     wakeSave: 'Wecker-Einstellungen speichern',
     nextAlarm: 'Nächster Wecker auf diesem Handy: {when}',
     nextAlarmSource: 'Nächster Wecker auf diesem Handy: {when} (gestellt von {source})',
+    notAlarm: 'Android meldet {when} von „{source}“. Das ist kein Wecker und schaltet die Maschine nicht ein.',
     noAlarm: 'Auf diesem Handy ist kein Wecker gestellt',
     unsavedKept: 'Ungespeicherte Änderungen bleiben erhalten',
     checkAlarm: 'Wecker prüfen',

@@ -356,6 +356,36 @@ test('Wecker: Vorstufen der Xiaomi-Uhr (60/15 min vorher) ergeben die echte Weck
   }
 });
 
+test('Wecker: Einträge der Sicherheits-App und von Kalendern schalten nicht ein', async () => {
+  const SECURITY = { source: 'com.miui.securitycenter', maker: 'Xiaomi' };
+  const CALENDAR = { source: 'com.android.providers.calendar', maker: 'Xiaomi' };
+  // Ablauf aus dem Log vom 16.12.2026: schaltete um 03:33, 03:36 und 03:38 ein
+  const b = wakeBench();
+  b.report(b.at(3, 20, 45), b.at(7, 46), XIAOMI);
+  b.report(b.at(3, 20, 47), b.at(6, 27), CALENDAR);
+  assert.equal(b.next(), '08:46', 'der echte Wecker bleibt');
+  b.report(b.at(3, 20, 52), b.at(7, 46), XIAOMI);
+  b.report(b.at(3, 31, 32), b.at(3, 41), SECURITY);
+  await b.run(b.at(3, 31, 45), b.at(3, 33, 45));
+  b.report(b.at(3, 33, 56), b.at(7, 46), XIAOMI);
+  b.report(b.at(3, 34, 9), b.at(3, 44), SECURITY);
+  await b.run(b.at(3, 34, 15), b.at(3, 44));
+  // auch wenn der fremde Eintrag den echten Wecker bis zum Einschalten verdeckt
+  b.report(b.at(8, 20), b.at(8, 40), SECURITY);
+  await b.run(b.at(3, 44), b.at(8, 46));
+  assert.deepEqual(b.on, ['08:31']);
+
+  // Erste Meldung eines Handys ist ein fremder Eintrag: Gerät erscheint ohne Wecker
+  const c = wakeBench();
+  assert.equal(c.report(c.at(5, 0), c.at(6, 0), SECURITY), null);
+  await c.run(c.at(5, 0), c.at(6, 0));
+  assert.deepEqual(c.on, []);
+  // Andere Wecker-Apps zählen weiter
+  c.report(c.at(6, 0), c.at(7, 0), { source: 'com.urbandroid.sleep', maker: 'Xiaomi' });
+  await c.run(c.at(6, 0), c.at(7, 0));
+  assert.deepEqual(c.on, ['06:45']);
+});
+
 test('Log: Zeitstempel in der eingestellten Zeitzone', () => {
   const { TZ } = process.env;
   const { log } = console;

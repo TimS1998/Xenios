@@ -88,7 +88,7 @@ Die App spricht **nur** mit dieser API, nie direkt mit Maschine oder Mühle. All
 | POST | `/api/machine/clock/sync` | `{"tz":322}?` | Uhr der Maschine auf Serverzeit stellen, optional Zeitzone (Index aus `/api/machine/timezones`) wählen |
 | GET / PUT | `/api/schedule` | `{"rules":[{"time":"06:30","days":[0,1,2,3,4],"action":"on"|"eco"|"off","enabled","label"}]}` | weitere Schaltzeiten, die der Server ausführt (Montag = 0, max. 50) |
 | GET / PUT | `/api/wake` | `{"config":{"enabled","leadMin":15,"steam":null|bool,"from":"03:00","to":"11:00","days":[0..6]},"devices":{"<id>":bool}}` | Wecker-Automatik: Einstellungen, gemeldete Handys, geplantes Einschalten |
-| POST | `/api/wake/alarm` | `{"next":<ms>|null,"source","maker"}` | nächster Wecker dieses Geräts (Android-App, per Bearer); `source` = Paket der Uhr-App, `maker` = Hersteller des Handys (beide optional, damit der Server die Vorstufen der Xiaomi-Uhr umrechnet) |
+| POST | `/api/wake/alarm` | `{"next":<ms>|null,"source","maker"}` | nächster Wecker dieses Geräts (Android-App, per Bearer); `source` = Paket der Uhr-App, `maker` = Hersteller des Handys (beide optional, damit der Server die Vorstufen der Xiaomi-Uhr umrechnet und Einträge anderer Apps wie Kalender ignoriert) |
 | DELETE | `/api/wake/devices/:id` | – | Handy aus der Wecker-Liste entfernen |
 | GET | `/api/firmware` | – | Neueste Firmware laut Mahlkönig-Seite und installierte: `{enabled, page, latest:{esp,ui,board,label}, installed:{esp,board}, newer, dismissed, checkedAt, error}`; sieht nach, wenn die letzte Prüfung über 12 h her ist |
 | POST | `/api/firmware/check` | – | jetzt auf der Mahlkönig-Seite nachsehen |

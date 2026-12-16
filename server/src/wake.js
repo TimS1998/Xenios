@@ -31,7 +31,12 @@ export const WAKE_DEFAULTS = {
 // Die Uhr von Xiaomi (MIUI/HyperOS) trägt bei Android nicht den Wecker ein, sondern Vorstufen: mehr als 60 min vorher
 // Wecker − 60 min, dann Wecker − 15 min, erst in der letzten Viertelstunde die echte Zeit. Google Uhr ist nicht betroffen.
 const isXiaomiClock = ({ source, maker }) => source === 'com.android.deskclock' && /^(xiaomi|redmi|poco)$/i.test(maker || '');
+// Android führt als „nächsten Wecker“ auch Einträge anderer Apps: Die Sicherheits-App von Xiaomi stellte sich nachts
+// mehrmals einen auf 10 min später, Kalender tragen Termine ein. Beides soll die Maschine nicht einschalten.
+const isNoAlarm = (source) => source === 'com.miui.securitycenter' || /\.calendar$/.test(source || '');
 const near = (a, b) => Math.abs(a - b) < MIN / 2;
+
+const deviceName = (name) => String(name || t('server.wake.defaultDevice')).slice(0, 60);
 
 // Echte Weckerzeit zur gemeldeten Vorstufe. prev = letzter Stand des Handys (reported = Vorstufe, next = Wecker dazu).
 // Ist ein Wecker in weniger als einer Stunde neu gestellt, lässt sich die Stufe nicht erkennen: dann gilt die späteste
@@ -71,11 +76,19 @@ export class Wake {
     if (reported !== null && !(Number.isFinite(reported) && reported > 0)) throw httpError(400, t('server.wake.badNext'));
     const devices = this.store.data.devices;
     const prev = devices[id];
+    if (reported !== null && isNoAlarm(source)) {
+      // Android nennt nur den frühesten Eintrag. Der echte Wecker dahinter steht noch, also bleibt der letzte Stand; ist
+      // der fremde Eintrag vorbei, meldet das Handy den echten wieder.
+      if (prev?.ignored !== reported) log.info(`${prev?.name ?? name}: ${clock(reported)} von ${source} ist kein Wecker, ignoriert`);
+      devices[id] = { name: deviceName(name), next: null, since: now, enabled: true, ...prev, ignored: reported, updated: now };
+      this.store.save();
+      return this.plan(now);
+    }
     const staged = reported !== null && isXiaomiClock({ source, maker });
     const next = staged ? xiaomiAlarm(reported, prev, now) : reported;
     const same = prev && prev.next === next;
     devices[id] = {
-      name: String(name || t('server.wake.defaultDevice')).slice(0, 60),
+      name: deviceName(name),
       next,
       ...(staged ? { reported } : {}),
       since: same ? prev.since ?? prev.updated : now, // seit wann genau dieser Wecker gemeldet ist
@@ -90,7 +103,7 @@ export class Wake {
     const ids = Object.keys(devices).sort((a, b) => devices[b].updated - devices[a].updated);
     for (const old of ids.slice(20)) delete devices[old];
     this.store.save();
-    return this.plan();
+    return this.plan(now);
   }
 
   setConfig(config = {}, deviceToggles = {}) {
@@ -197,7 +210,7 @@ export class Wake {
 
   // Einschalten, sobald der Vorlauf vor dem Wecker erreicht ist (auch wenn der Wecker kurzfristig gestellt wurde).
   async tick(now = Date.now()) {
-    this._prune();
+    this._prune(now);
     if (!this.store.data.config.enabled) return;
     const p = this.plan(now);
     if (!p || now < p.at) return;
