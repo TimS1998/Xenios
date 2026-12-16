@@ -284,6 +284,8 @@ export function timerView(root) {
       const next = wake?.devices.find((d) => d.reported === reported)?.next ?? reported;
       // Android meldet den frühesten Wecker aller Apps; die Quelle zeigt, falls er nicht zur Uhr-App passt
       const source = next > 0 ? String(window.XeniaApp.alarmSource?.() || '') : '';
+      // Sicherheits-App von Xiaomi, Kalender: zählt der Server nicht als Wecker
+      if (wake?.devices.some((d) => d.ignored === reported)) return snackbar(t('home.timer.notAlarm', { when: when(reported), source }));
       snackbar(next > 0 ? (source ? t('home.timer.nextAlarmSource', { when: when(next), source }) : t('home.timer.nextAlarm', { when: when(next) })) : t('home.timer.noAlarm'));
     } finally {
       checkBtn.disabled = false;

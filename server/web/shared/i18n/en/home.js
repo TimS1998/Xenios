@@ -347,6 +347,7 @@ export default {
     wakeSave: 'Save alarm settings',
     nextAlarm: 'Next alarm on this phone: {when}',
     nextAlarmSource: 'Next alarm on this phone: {when} (set by {source})',
+    notAlarm: 'Android reports {when} from “{source}”. That is not an alarm and will not turn the machine on.',
     noAlarm: 'No alarm is set on this phone',
     unsavedKept: 'Unsaved changes are kept',
     checkAlarm: 'Check alarm',
