@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Machine, DRIP } from '../web/shared/machine-core.js';
-import { shotMetrics, weightLine, thinCurve, cupSize, cupAdvice, CUP, beanStock, roastAge, ROAST, smoothCurve, recipeWarnings } from '../web/shared/shot-analysis.js';
+import { orderedCurve, shotMetrics, weightLine, thinCurve, cupSize, cupAdvice, CUP, beanStock, roastAge, ROAST, smoothCurve, recipeWarnings } from '../web/shared/shot-analysis.js';
 import { MemoryStore } from '../web/shared/emitter.js';
 import { DEFAULTS } from '../src/config.js';
 import { setLogLevel } from '../src/log.js';
@@ -37,6 +37,28 @@ test('Zählerabgleich mitten im Bezug: ein Eintrag mit Kurve und richtiger Numme
   assert.ok(shots[0].curve.length >= 3);
   assert.equal(shots[0].groupSet, 93, 'Soll-Temperatur am Bezug');
   assert.equal(m.state.lastShot, shots[0]);
+});
+
+test('Bezugsbeginn: noch gemeldete Zeit des vorigen Bezugs zählt nicht', () => {
+  const m = machine();
+  m._applyLive(diag(1, 29300));
+  m._applyLive(diag(3, 29300));
+  assert.ok(m.state.shot.timeMs < 1000, 'eigene Uhr statt alter Zeit');
+  m._applyLive(diag(3, 700));
+  m._applyLive(diag(3, 29300)); // derselbe Wert später ist echt
+  assert.deepEqual(m.state.shot.curve.map((p) => p[0]), [0, 0.7, 29.3]);
+  // Abbruch, bevor die Maschine eine neue Zeit meldet
+  const a = machine();
+  a._applyLive(diag(1, 29300));
+  a._applyLive(diag(3, 29300));
+  a._applyLive(diag(1, 29300));
+  assert.ok(!a.history.data.shots.some((x) => x.timeMs >= 1000), 'kein Bezug mit alter Dauer');
+});
+
+test('Kurve: Punkte vor einem Zeitsprung zurück fallen weg', () => {
+  assert.deepEqual(orderedCurve([[29.3, 0], [0.4, 0], [1, 2], [1, 3]]), [[0.4, 0], [1, 2], [1, 3]]);
+  const ok = [[0, 0], [1, 2]];
+  assert.equal(orderedCurve(ok), ok);
 });
 
 test('Wirklich verpasster Bezug: Eintrag ohne Werte eines schon protokollierten Bezugs', () => {

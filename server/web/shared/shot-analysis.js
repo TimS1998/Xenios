@@ -133,6 +133,17 @@ export function taredCurve(curve) {
   if (i0 <= 0) return c;
   return c.map((p, i) => (i < i0 && Array.isArray(p) && p[2] != null ? [p[0], p[1], 0, ...p.slice(3)] : p));
 }
+// Punkte verwerfen, nach denen die Zeit zurückspringt: In älteren Bezügen trägt der erste Punkt mitunter noch die Zeit
+// des vorigen Bezugs, die Linie liefe sonst quer durchs Diagramm.
+export function orderedCurve(curve) {
+  let min = Infinity;
+  const keep = curve.map(() => true);
+  for (let i = curve.length - 1; i >= 0; i--) {
+    if (curve[i][0] > min) keep[i] = false;
+    else min = curve[i][0];
+  }
+  return keep.includes(false) ? curve.filter((_, i) => keep[i]) : curve;
+}
 // Ausbeute aus der Kurve: höchstes Gewicht nach dem Tarieren (null ohne Gewichtswerte)
 export function curveYield(curve) {
   const w = taredCurve(curve).filter((p) => Array.isArray(p) && p[2] != null).map((p) => Number(p[2])).filter(Number.isFinite);

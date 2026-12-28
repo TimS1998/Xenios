@@ -450,6 +450,7 @@ export class Machine extends Emitter {
     this._liveStarts = [];    // Startzeiten live erkannter Bezüge, die der Bezugszähler noch nicht mitgezählt hat
     this._lastDiag = null;
     this._shotClock = null;   // Fallback, wenn die Firmware keine EXTRACTION_TIME_MS liefert (alte Xenia)
+    this._staleExtractionMs = null; // Zeit des vorigen Bezugs, solange die Maschine sie im neuen noch meldet
     // Druckprofil aus dem Rezept einer Bohne übernehmen: der Server setzt hier Grind-by-Sync ein (der Drehknopf der
     // Mühle startet dann dieses Profil) – { available(): bool, apply(scriptId): Promise }; ohne (Direkt-Modus) null
     this.profileTarget = null;
@@ -645,6 +646,7 @@ export class Machine extends Emitter {
   }
 
   _applyLive(d) {
+    const prevExtractionMs = num(this._lastDiag?.EXTRACTION_TIME_MS);
     this._lastDiag = d;
     const s = this.state;
     const prevStatus = s.status;
@@ -671,6 +673,13 @@ export class Machine extends Emitter {
     s.flow = { volume: round(num(d.PU_SENS_FLOW_METER_VOLUME), 1), rate: round(num(d.PU_SENS_FLOW_METER_FLOWRATE), 1), ml: round(num(d.PU_SENS_FLOW_METER_ML), 1) };
     if (this._drip) this._trackDrip(status === 3);
     let extractionMs = num(d.EXTRACTION_TIME_MS);
+    // Im Leerlauf behält die Maschine die Zeit des vorigen Bezugs und meldet sie mitunter noch, wenn der neue schon
+    // läuft. Bis sich der Wert ändert, zählt die eigene Uhr.
+    if (status === 3 && !s.shot.running) this._staleExtractionMs = prevExtractionMs;
+    if (s.shot.running || status === 3) {
+      if (extractionMs !== null && extractionMs === this._staleExtractionMs) extractionMs = null;
+      else this._staleExtractionMs = null;
+    }
 
     // Bezug erkennen (Status 3)
     if (status === 3) {

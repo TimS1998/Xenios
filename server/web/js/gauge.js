@@ -1,6 +1,6 @@
 // Analoges Rundinstrument (SVG) wie in der Xenia-App: Skala, rote Zone, Nadel, Wert in der Mitte.
 import { h, fmt, withZone } from './ui.js';
-import { taredCurve, weightLine, smoothCurve } from '../shared/shot-analysis.js';
+import { taredCurve, orderedCurve, weightLine, smoothCurve } from '../shared/shot-analysis.js';
 import { smoothWeight, smoothPressure } from './prefs.js';
 import { t, locale } from '../shared/i18n.js';
 
@@ -104,6 +104,7 @@ export function createGauge({ title, min, max, majorStep, minorStep, redFrom = n
 export function sparkline(curve, { height = 64, smoothP = smoothPressure() } = {}) {
   const w = 300;
   if (!curve || curve.length < 2) return h('svg', { class: 'spark', viewBox: `0 0 ${w} ${height}` });
+  curve = orderedCurve(curve);
   if (smoothP) curve = smoothCurve(curve);
   const tMax = Math.max(...curve.map((p) => p[0] || 0), 1);
   const pMax = 12;
@@ -159,7 +160,7 @@ function clipPts(c, tMax) {
 export function shotChart(curve, { width = 320, height = 150, live = false, minSeconds = 30, compare = [], hot = null, reference = null, target = null, smooth = smoothWeight(), smoothP = smoothPressure() } = {}) {
   // Gewicht vor dem Tarieren der Waage (alter Wert zu Beginn) nicht zeichnen – es verzerrte die Gewichtsachse
   const clean = (c, isLive = false) => {
-    const out = taredCurve(c || []).filter((p) => Array.isArray(p) && Number.isFinite(p[0]));
+    const out = orderedCurve(taredCurve(c || []).filter((p) => Array.isArray(p) && Number.isFinite(p[0])));
     return smoothP ? smoothCurve(out, { live: isLive }) : out;
   };
   const pts = clean(curve, live);
